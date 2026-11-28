@@ -69,6 +69,7 @@ func initPostgres() {
 		&models.ProductComparisonRecord{},
 		&models.SearchHistorySQL{},
 		&models.WishlistItem{},
+		&models.ProductRecordSQL{},
 	)
 	if err != nil {
 		log.Printf("⚠️  PostgreSQL AutoMigrate warning: %v", err)

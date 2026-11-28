@@ -203,18 +203,18 @@ const AIResearchScreen = ({ navigation, route }) => {
     }
   };
 
-  const handleEditMessage = (msg, index) => {
+  const handleEditMessage = async (msg, index) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setQuery(msg.text);
     // Truncate messages to this turn
     setMessages((prev) => prev.slice(0, index));
     historyRef.current = historyRef.current.slice(0, index);
     if (conversationId) {
-      ConversationService.truncateConversation(conversationId, index);
+      await ConversationService.truncateConversation(conversationId, index);
     }
   };
 
-  const handleRegenerate = (msgIndex) => {
+  const handleRegenerate = async (msgIndex) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     let precedingPrompt = "";
     for (let i = msgIndex - 1; i >= 0; i--) {
@@ -228,7 +228,7 @@ const AIResearchScreen = ({ navigation, route }) => {
     setMessages((prev) => prev.slice(0, msgIndex));
     historyRef.current = historyRef.current.slice(0, msgIndex);
     if (conversationId) {
-      ConversationService.truncateConversation(conversationId, msgIndex);
+      await ConversationService.truncateConversation(conversationId, msgIndex);
     }
     handleSend(precedingPrompt);
   };

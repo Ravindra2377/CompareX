@@ -29,204 +29,7 @@ import GroqService from "../services/GroqService";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
 import { useAudioRecorder, AudioModule, RecordingPresets } from "expo-audio";
 
-// Curated comparison knowledge base for instant head-to-head spec intelligence
-const COMPARISON_DATABASE = {
-  "iphone 16 vs galaxy s25": {
-    title: "iPhone 16 vs Samsung Galaxy S25",
-    category: "Smartphones",
-    productA: {
-      name: "iPhone 16",
-      brand: "Apple",
-      image:
-        "https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&w=600&q=80",
-    },
-    productB: {
-      name: "Galaxy S25",
-      brand: "Samsung",
-      image:
-        "https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?auto=format&fit=crop&w=600&q=80",
-    },
-    specs: [
-      { feature: "Processor", a: "Apple A18 (3nm)", b: "Snapdragon 8 Elite" },
-      { feature: "Display", a: "6.1-inch Super Retina", b: "6.2-inch Dynamic AMOLED 2X" },
-      { feature: "Refresh rate", a: "60 Hz", b: "120 Hz (LTPO)" },
-      { feature: "OS", a: "iOS 18", b: "Android 15 (One UI 7)" },
-      { feature: "Live price", a: "Not verified", b: "Not verified" },
-    ],
-    recommendation:
-      "Choose the iPhone for Apple's ecosystem, ProRes video, and high resale value. Choose the Galaxy S25 for a 120Hz display, Snapdragon 8 Elite peak performance, and Android multitasking flexibility.",
-  },
-  "sony wh-1000xm5 vs bose qc ultra": {
-    title: "Sony WH-1000XM5 vs Bose QuietComfort Ultra",
-    category: "Audio",
-    productA: {
-      name: "Sony WH-1000XM5",
-      brand: "Sony",
-      image:
-        "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=600&q=80",
-    },
-    productB: {
-      name: "Bose QC Ultra",
-      brand: "Bose",
-      image:
-        "https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=600&q=80",
-    },
-    specs: [
-      { feature: "ANC Quality", a: "Industry-leading (8 mics)", b: "Best-in-class low frequency cancel" },
-      { feature: "Battery Life", a: "30 hours (ANC on)", b: "24 hours (ANC on)" },
-      { feature: "Codec Support", a: "LDAC, AAC, SBC", b: "aptX Adaptive, AAC, SBC" },
-      { feature: "Weight & Fold", a: "250g (non-folding)", b: "253g (collapsible fold)" },
-      { feature: "Live price", a: "Not verified", b: "Not verified" },
-    ],
-    recommendation:
-      "Choose Sony for battery longevity, LDAC high-res audio, and rich EQ customization. Choose Bose QC Ultra for maximum travel comfort and superior physical noise isolation.",
-  },
-  "cold-pressed oil vs refined oil": {
-    title: "Cold-Pressed vs Refined Cooking Oil",
-    category: "Groceries & Nutrition",
-    productA: {
-      name: "Cold-Pressed Oil",
-      brand: "Wood-Pressed / Kachi Ghani",
-      image:
-        "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=600&q=80",
-    },
-    productB: {
-      name: "Refined Oil",
-      brand: "Industrial Extracted",
-      image:
-        "https://images.unsplash.com/photo-1541256942802-7b299b48368f?auto=format&fit=crop&w=600&q=80",
-    },
-    specs: [
-      { feature: "Extraction", a: "Mechanically pressed < 45°C", b: "High heat + hexane solvent" },
-      { feature: "Antioxidants", a: "Retained (Vitamin E, Polyphenols)", b: "Depleted during refining" },
-      { feature: "Smoke Point", a: "Medium (160°C - 190°C)", b: "High (220°C - 240°C)" },
-      { feature: "Best For", a: "Daily cooking, tadka, dressings", b: "Commercial deep frying" },
-      { feature: "Live price", a: "Not verified", b: "Not verified" },
-    ],
-    recommendation:
-      "Cold-pressed oils preserve heart-healthy nutrients and natural aromas for everyday cooking. Refined oils offer a neutral taste and high smoke point for rare deep-frying.",
-  },
-  "tata punch ev vs nexon ev": {
-    title: "Tata Punch EV vs Tata Nexon EV",
-    category: "Automotive & Clean Energy",
-    productA: {
-      name: "Punch EV (Empowered+)",
-      brand: "Tata Motors",
-      image:
-        "https://images.unsplash.com/photo-1593941707882-a5bba14938c7?auto=format&fit=crop&w=600&q=80",
-    },
-    productB: {
-      name: "Nexon EV (Long Range)",
-      brand: "Tata Motors",
-      image:
-        "https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=600&q=80",
-    },
-    specs: [
-      { feature: "Battery Pack", a: "35 kWh LFP", b: "45 kWh LFP" },
-      { feature: "Real-World Range", a: "240 – 270 km", b: "310 – 340 km" },
-      { feature: "Frunk Storage", a: "14-litre front trunk", b: "No front trunk" },
-      { feature: "DC Fast Charge", a: "50 kW (10-80% in 56m)", b: "50 kW (10-80% in 56m)" },
-      { feature: "Live price", a: "Not verified", b: "Not verified" },
-    ],
-    recommendation:
-      "Punch EV is the superior city runabout with tighter turning radius and newer Acti.EV architecture. Nexon EV remains the pick for highway cruising and rear passenger space.",
-  },
-};
-
-// Universal product catalog for discovery with verified sourced specifications
-const UNIVERSAL_PRODUCTS = [
-  {
-    id: "prod_1",
-    name: "Apple iPhone 16 (128GB)",
-    brand: "Apple",
-    category: "Smartphones",
-    specs: "A18 Bionic (3nm) · 6.1\" Super Retina XDR OLED · 48MP Fusion Camera · Action Button",
-    benchmarkPrice: 79900,
-    priceLabel: "Official Benchmark MSRP",
-    image_url:
-      "https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&w=400&q=80",
-    verificationStatus: "Verified Specifications",
-    sources: ["Apple Official Specification Sheet", "Global Standards Registry"],
-  },
-  {
-    id: "prod_2",
-    name: "Samsung Galaxy S25 5G (256GB)",
-    brand: "Samsung",
-    category: "Smartphones",
-    specs: "Snapdragon 8 Elite · 6.2\" 120Hz Dynamic AMOLED · Galaxy AI Suite · 4000mAh",
-    benchmarkPrice: 79999,
-    priceLabel: "Official Benchmark MSRP",
-    image_url:
-      "https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?auto=format&fit=crop&w=400&q=80",
-    verificationStatus: "Verified Specifications",
-    sources: ["Samsung Electronics Official", "Authorized Channel Specifications"],
-  },
-  {
-    id: "prod_3",
-    name: "Sony WH-1000XM5 Noise Cancelling Headphones",
-    brand: "Sony",
-    category: "Audio",
-    specs: "Dual Processor V1 + QN1 ANC · 30hr Battery Life · LDAC Hi-Res Audio · 8 Mics",
-    benchmarkPrice: 28990,
-    priceLabel: "Official Benchmark Reference",
-    image_url:
-      "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=400&q=80",
-    verificationStatus: "Verified Specifications",
-    sources: ["Sony Corporation Official Specifications", "Audio Standards Lab"],
-  },
-  {
-    id: "prod_4",
-    name: "Bose QuietComfort Ultra Wireless Headphones",
-    brand: "Bose",
-    category: "Audio",
-    specs: "Bose Immersive Audio · CustomTune Calibration · ActiveSense Quiet Mode",
-    benchmarkPrice: 32900,
-    priceLabel: "Official Benchmark Reference",
-    image_url:
-      "https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=400&q=80",
-    verificationStatus: "Verified Specifications",
-    sources: ["Bose Official Documentation", "Audio Engineering Registry"],
-  },
-  {
-    id: "prod_5",
-    name: "Two Brothers Organic Farms Cold-Pressed Mustard Oil (1L)",
-    brand: "Two Brothers",
-    category: "Groceries & Nutrition",
-    specs: "100% Wood-Pressed (Kachi Ghani) · Unrefined & Unfiltered · FSSAI Certified",
-    benchmarkPrice: 410,
-    priceLabel: "Producer Benchmark Price",
-    image_url:
-      "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=400&q=80",
-    verificationStatus: "FSSAI Verified Standard",
-    sources: ["Direct Producer Certification", "FSSAI Organic Standards"],
-  },
-  {
-    id: "prod_6",
-    name: "Apple MacBook Air 13-inch (M3, 16GB, 512GB)",
-    brand: "Apple",
-    category: "Laptops & Computing",
-    specs: "Apple M3 8-core CPU · 10-core GPU · 18h Battery · Liquid Retina Display",
-    benchmarkPrice: 124900,
-    priceLabel: "Official Benchmark MSRP",
-    image_url:
-      "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=400&q=80",
-    verificationStatus: "Verified Specifications",
-    sources: ["Apple Official Product Registry", "Authorized Enterprise Specifications"],
-  },
-  {
-    id: "prod_7",
-    name: "Philips Digital Air Fryer XL (6.2L, 2000W)",
-    brand: "Philips",
-    category: "Home Appliances",
-    specs: "Rapid Air Convection Technology · Digital Touch 7 Presets · NutriU Connected",
-    benchmarkPrice: 8999,
-    priceLabel: "Manufacturer Benchmark Reference",
-    image_url:
-      "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=400&q=80",
-    verificationStatus: "Verified Specifications",
-    sources: ["Philips Domestic Appliances", "Bureau of Energy Efficiency"],
-  },
-];
+// Categories for universal product discovery
 
 const CATEGORIES = [
   "All",
@@ -278,21 +81,34 @@ const SearchScreen = ({ navigation, route }) => {
     });
   };
 
-  // Check if a query matches a product comparison
-  const resolveComparison = useCallback((q) => {
-    const clean = (q || "").trim().toLowerCase();
-    for (const [key, comp] of Object.entries(COMPARISON_DATABASE)) {
-      if (
-        clean.includes(key) ||
-        (clean.includes("iphone") && clean.includes("s25")) ||
-        (clean.includes("sony") && clean.includes("bose")) ||
-        (clean.includes("cold") && clean.includes("refined")) ||
-        (clean.includes("punch") && clean.includes("nexon"))
-      ) {
-        return comp;
+  // Parse comparison intent from user query (e.g. "iPhone 16 vs Galaxy S25")
+  const parseComparisonQuery = useCallback((q) => {
+    const clean = (q || "").trim();
+    const lower = clean.toLowerCase();
+    let termA = "";
+    let termB = "";
+
+    if (lower.includes(" vs ")) {
+      const parts = clean.split(/ vs /i);
+      termA = parts[0]?.trim();
+      termB = parts[1]?.trim();
+    } else if (lower.includes(" versus ")) {
+      const parts = clean.split(/ versus /i);
+      termA = parts[0]?.trim();
+      termB = parts[1]?.trim();
+    } else if (lower.startsWith("compare ")) {
+      const rest = clean.slice(8).trim();
+      if (rest.toLowerCase().includes(" and ")) {
+        const parts = rest.split(/ and /i);
+        termA = parts[0]?.trim();
+        termB = parts[1]?.trim();
+      } else if (rest.toLowerCase().includes(" with ")) {
+        const parts = rest.split(/ with /i);
+        termA = parts[0]?.trim();
+        termB = parts[1]?.trim();
       }
     }
-    return null;
+    return { isComparison: Boolean(termA && termB), termA, termB };
   }, []);
 
   const handleSearch = useCallback(
@@ -302,20 +118,45 @@ const SearchScreen = ({ navigation, route }) => {
       setHasSearched(true);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-      // 1. Check for product spec comparison
-      const matchedComp = resolveComparison(q);
-      setActiveComparison(matchedComp);
+      const compIntent = parseComparisonQuery(q);
 
-      // 2. Discover dynamically from product intelligence service
       try {
-        const prods = await ProductIntelligenceService.discoverProducts({
-          query: q,
-          category: selectedCategory === "All" ? undefined : selectedCategory,
-        });
-        setResults(prods || []);
+        if (compIntent.isComparison) {
+          // Discover products for both terms in parallel
+          const [prodsA, prodsB] = await Promise.all([
+            ProductIntelligenceService.discoverProducts({ query: compIntent.termA }),
+            ProductIntelligenceService.discoverProducts({ query: compIntent.termB }),
+          ]);
+          const combined = [];
+          if (prodsA && prodsA[0]) combined.push(prodsA[0]);
+          if (prodsB && prodsB[0]) combined.push(prodsB[0]);
+
+          if (combined.length >= 2) {
+            const matrix = await ProductIntelligenceService.compareProducts(
+              combined.map((p) => p.id)
+            );
+            setActiveComparison(matrix);
+            setResults(combined);
+          } else {
+            setActiveComparison(null);
+            const prods = await ProductIntelligenceService.discoverProducts({
+              query: q,
+              category: selectedCategory === "All" ? undefined : selectedCategory,
+            });
+            setResults(prods || []);
+          }
+        } else {
+          setActiveComparison(null);
+          const prods = await ProductIntelligenceService.discoverProducts({
+            query: q,
+            category: selectedCategory === "All" ? undefined : selectedCategory,
+          });
+          setResults(prods || []);
+        }
       } catch (err) {
         console.log("[SearchScreen] Discovery error:", err?.message);
         setResults([]);
+        setActiveComparison(null);
       } finally {
         setLoading(false);
       }
@@ -326,7 +167,7 @@ const SearchScreen = ({ navigation, route }) => {
         useNativeDriver: true,
       }).start();
     },
-    [query, resolveComparison, selectedCategory, searchAnimation],
+    [query, parseComparisonQuery, selectedCategory, searchAnimation],
   );
 
   // Dynamic discovery on category change or initial load
@@ -406,9 +247,18 @@ const SearchScreen = ({ navigation, route }) => {
     else startRecording();
   };
 
-  // Render Product Spec Comparison Card (e.g. iPhone 16 vs Galaxy S25)
+  // Render Product Spec Comparison Card dynamically from compareProducts matrix
   const renderComparisonCard = () => {
     if (!activeComparison) return null;
+
+    const compTitle =
+      activeComparison.title ||
+      (activeComparison.products?.map((p) => p.name).join(" vs ") || "Product Comparison");
+    const prods = activeComparison.products || (
+      activeComparison.productA && activeComparison.productB
+        ? [activeComparison.productA, activeComparison.productB]
+        : []
+    );
 
     return (
       <View
@@ -426,7 +276,7 @@ const SearchScreen = ({ navigation, route }) => {
             <Text style={styles.compBadgeText}>AI Product Comparison</Text>
           </View>
           <Text style={[styles.compTitle, { color: themeColors.textPrimary }]}>
-            {activeComparison.title}
+            {compTitle}
           </Text>
         </View>
 
@@ -442,56 +292,89 @@ const SearchScreen = ({ navigation, route }) => {
             <Text style={[styles.tableCellHeader, styles.featureCol, { color: themeColors.textSecondary }]}>
               Feature
             </Text>
-            <Text style={[styles.tableCellHeader, styles.prodCol, { color: themeColors.textPrimary }]}>
-              {activeComparison.productA.name}
-            </Text>
-            <Text style={[styles.tableCellHeader, styles.prodCol, { color: themeColors.textPrimary }]}>
-              {activeComparison.productB.name}
-            </Text>
+            {prods.map((p, idx) => (
+              <Text
+                key={p.id || idx}
+                numberOfLines={1}
+                style={[styles.tableCellHeader, styles.prodCol, { color: themeColors.textPrimary }]}
+              >
+                {p.name}
+              </Text>
+            ))}
           </View>
 
-          {activeComparison.specs.map((row, idx) => (
-            <View
-              key={idx}
-              style={[
-                styles.tableRow,
-                {
-                  borderBottomColor: themeColors.border,
-                  backgroundColor:
-                    idx % 2 === 0
-                      ? "transparent"
-                      : isDark
-                        ? "rgba(255,255,255,0.02)"
-                        : "rgba(0,0,0,0.015)",
-                },
-              ]}
-            >
-              <Text style={[styles.tableCellFeature, styles.featureCol, { color: themeColors.textSecondary }]}>
-                {row.feature}
-              </Text>
-              <Text
+          {/* Dynamic Attributes from Matrix */}
+          {Array.isArray(activeComparison.attributes) && activeComparison.attributes.length > 0 ? (
+            activeComparison.attributes.map((attr, idx) => (
+              <View
+                key={idx}
                 style={[
-                  styles.tableCellVal,
-                  styles.prodCol,
-                  { color: row.feature === "Live price" ? "#F59E0B" : themeColors.textPrimary },
+                  styles.tableRow,
+                  {
+                    borderBottomColor: themeColors.border,
+                    backgroundColor:
+                      idx % 2 === 0
+                        ? "transparent"
+                        : isDark
+                          ? "rgba(255,255,255,0.02)"
+                          : "rgba(0,0,0,0.015)",
+                  },
                 ]}
               >
-                {row.a}
-              </Text>
-              <Text
+                <Text style={[styles.tableCellFeature, styles.featureCol, { color: themeColors.textSecondary }]}>
+                  {attr.feature}
+                </Text>
+                {prods.map((p, pIdx) => (
+                  <Text
+                    key={p.id || pIdx}
+                    style={[
+                      styles.tableCellVal,
+                      styles.prodCol,
+                      {
+                        color:
+                          attr.feature?.toLowerCase().includes("price")
+                            ? "#F59E0B"
+                            : themeColors.textPrimary,
+                      },
+                    ]}
+                  >
+                    {attr.values?.[p.id] || "—"}
+                  </Text>
+                ))}
+              </View>
+            ))
+          ) : Array.isArray(activeComparison.specs) ? (
+            activeComparison.specs.map((row, idx) => (
+              <View
+                key={idx}
                 style={[
-                  styles.tableCellVal,
-                  styles.prodCol,
-                  { color: row.feature === "Live price" ? "#F59E0B" : themeColors.textPrimary },
+                  styles.tableRow,
+                  {
+                    borderBottomColor: themeColors.border,
+                    backgroundColor:
+                      idx % 2 === 0
+                        ? "transparent"
+                        : isDark
+                          ? "rgba(255,255,255,0.02)"
+                          : "rgba(0,0,0,0.015)",
+                  },
                 ]}
               >
-                {row.b}
-              </Text>
-            </View>
-          ))}
+                <Text style={[styles.tableCellFeature, styles.featureCol, { color: themeColors.textSecondary }]}>
+                  {row.feature}
+                </Text>
+                <Text style={[styles.tableCellVal, styles.prodCol, { color: themeColors.textPrimary }]}>
+                  {row.a}
+                </Text>
+                <Text style={[styles.tableCellVal, styles.prodCol, { color: themeColors.textPrimary }]}>
+                  {row.b}
+                </Text>
+              </View>
+            ))
+          ) : null}
         </View>
 
-        {/* AI Recommendation */}
+        {/* AI Recommendation / Verdict */}
         <View
           style={[
             styles.recommendationBox,
@@ -503,10 +386,10 @@ const SearchScreen = ({ navigation, route }) => {
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
             <Ionicons name="sparkles" size={16} color="#6366F1" />
-            <Text style={styles.recommendationTitle}>AI Recommendation</Text>
+            <Text style={styles.recommendationTitle}>AI Evaluation Verdict</Text>
           </View>
           <Text style={[styles.recommendationText, { color: themeColors.textPrimary }]}>
-            {activeComparison.recommendation}
+            {activeComparison.verdict || activeComparison.recommendation}
           </Text>
         </View>
 
@@ -517,7 +400,7 @@ const SearchScreen = ({ navigation, route }) => {
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
             navigation.navigate("AIResearch", {
-              initialQuery: `Compare specifications and trade-offs for ${activeComparison.title}`,
+              initialQuery: `Compare specifications and trade-offs for ${compTitle}`,
             });
           }}
         >

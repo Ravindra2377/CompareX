@@ -324,7 +324,7 @@ const ProductIntelligenceService = {
       });
       if (resp.ok) {
         const data = await resp.json();
-        if (data && Array.isArray(data.products) && data.products.length > 0) {
+        if (data && Array.isArray(data.products)) {
           return data.products;
         }
       }
@@ -334,6 +334,8 @@ const ProductIntelligenceService = {
     let list = [...FALLBACK_PRODUCTS];
     const cat = filters.category?.toLowerCase();
     const query = filters.query?.toLowerCase()?.trim();
+    const budgetMax = typeof filters.budget_max === "number" ? filters.budget_max : null;
+    const budgetMin = typeof filters.budget_min === "number" ? filters.budget_min : null;
 
     if (cat && cat !== "all") {
       list = list.filter(
@@ -341,6 +343,13 @@ const ProductIntelligenceService = {
           p.category?.toLowerCase() === cat ||
           p.category?.toLowerCase().includes(cat)
       );
+    }
+
+    if (budgetMax !== null && budgetMax > 0) {
+      list = list.filter((p) => p.benchmark_price && p.benchmark_price <= budgetMax);
+    }
+    if (budgetMin !== null && budgetMin > 0) {
+      list = list.filter((p) => p.benchmark_price && p.benchmark_price >= budgetMin);
     }
 
     if (query) {
@@ -356,6 +365,12 @@ const ProductIntelligenceService = {
       });
     }
 
+    // Return filtered list (empty if no products match the query or budget)
+    // Only return the full catalog if no search/filter criteria was specified
+    const hasFilter = Boolean(query || (cat && cat !== "all") || budgetMax || budgetMin);
+    if (hasFilter) {
+      return list;
+    }
     return list.length > 0 ? list : FALLBACK_PRODUCTS;
   },
 
@@ -415,12 +430,33 @@ const ProductIntelligenceService = {
       values: attrMap[f],
     }));
 
+    // Objective evaluation of winner based on average scores
+    let bestOverallId = null;
+    const scores = prods.map((p) => {
+      const vals = Object.values(p.score_ratings || {}).filter(
+        (v) => typeof v === "number"
+      );
+      const avg = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      return { id: p.id, name: p.name, avg };
+    });
+    scores.sort((a, b) => b.avg - a.avg);
+
+    // Only declare a best overall if there is a distinct edge (>= 0.25 margin)
+    if (scores.length >= 2 && scores[0].avg - scores[1].avg >= 0.25) {
+      bestOverallId = scores[0].id;
+    }
+
+    const winnerName = bestOverallId ? prods.find((p) => p.id === bestOverallId)?.name : null;
+    const verdict = winnerName
+      ? `${winnerName} holds a measured advantage in overall verified specifications. Evaluate based on your primary use-case priorities.`
+      : `Evenly balanced options across ${prods.map((p) => p.name).join(" and ")}. Choose based on your specific priority trade-offs.`;
+
     return {
       category: prods[0].category,
       products: prods,
       attributes,
-      verdict: `Comparison between ${prods.map((p) => p.name).join(" and ")}. Choose based on your primary usage priorities.`,
-      best_overall_id: prods[0].id,
+      verdict,
+      best_overall_id: bestOverallId,
     };
   },
 
@@ -445,17 +481,30 @@ const ProductIntelligenceService = {
     );
 
     const safeWeights = weights || { battery: 40, performance: 35, comfort: 25 };
-    const totalW = Object.values(safeWeights).reduce((a, b) => a + b, 0) || 1;
 
     const ranked = prods.map((p) => {
       const breakdown = {};
-      let sum = 0;
+      let weightedSum = 0;
+      let activeWeightSum = 0;
+
       Object.keys(safeWeights).forEach((dim) => {
-        const val = p.score_ratings?.[dim] || 8.5;
-        breakdown[dim] = val;
-        sum += val * (safeWeights[dim] / totalW);
+        const weight = safeWeights[dim] || 0;
+        if (p.score_ratings && typeof p.score_ratings[dim] === "number") {
+          const val = p.score_ratings[dim];
+          breakdown[dim] = val;
+          weightedSum += val * weight;
+          activeWeightSum += weight;
+        } else {
+          // Unknown / unrated dimension: do NOT assign arbitrary default
+          breakdown[dim] = null;
+        }
       });
-      const score = Math.round(sum * 10) / 10;
+
+      const score =
+        activeWeightSum > 0
+          ? Math.round((weightedSum / activeWeightSum) * 10) / 10
+          : 0;
+
       return {
         product: p,
         overall_score: score,
@@ -463,7 +512,9 @@ const ProductIntelligenceService = {
         fit_verdict:
           score >= 9.0
             ? "Excellent fit for your specific priorities."
-            : "Strong balance across your chosen criteria.",
+            : score >= 8.0
+              ? "Strong balance across your chosen criteria."
+              : "Moderate alignment with your current weight configuration.",
       };
     });
 

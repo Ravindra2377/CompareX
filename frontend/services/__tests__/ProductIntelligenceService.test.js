@@ -31,21 +31,28 @@ describe("ProductIntelligenceService", () => {
       expect(res).toEqual(mockBackendProducts);
     });
 
-    it("falls back to verified catalog on network error", async () => {
-      global.fetch.mockRejectedValueOnce(new Error("Network failed"));
+    it("returns honest empty array when backend reports 0 products found", async () => {
+      global.fetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ products: [], total_count: 0 }),
+      });
 
-      const res = await ProductIntelligenceService.discoverProducts({ category: "Headphones" });
-      expect(Array.isArray(res)).toBe(true);
-      expect(res.length).toBeGreaterThan(0);
-      expect(res[0].category.toLowerCase()).toBe("headphones");
+      const res = await ProductIntelligenceService.discoverProducts({
+        category: "Headphones",
+        budget_max: 2000,
+      });
+      expect(res).toEqual([]);
     });
 
-    it("filters fallback catalog by query", async () => {
+    it("honors budget filter when offline and returns empty if no items match", async () => {
       global.fetch.mockRejectedValueOnce(new Error("Offline"));
 
-      const res = await ProductIntelligenceService.discoverProducts({ query: "travel" });
-      expect(Array.isArray(res)).toBe(true);
-      expect(res.some((p) => p.name.includes("Sony") || p.name.includes("Bose"))).toBe(true);
+      const res = await ProductIntelligenceService.discoverProducts({
+        category: "Headphones",
+        budget_max: 2000,
+      });
+      // Fallback catalog headphones are > 25,000, so honest result is empty
+      expect(res).toEqual([]);
     });
   });
 
