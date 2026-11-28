@@ -101,6 +101,47 @@ const FALLBACK_PRODUCTS = [
     verified_at: "2026-11-28",
   },
   {
+    id: "sennheiser-momentum-4",
+    name: "Sennheiser Momentum 4 Wireless",
+    brand: "Sennheiser",
+    category: "Headphones",
+    image_url:
+      "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=600&q=80",
+    benchmark_price: 24990,
+    price_label: "Official Benchmark MSRP",
+    verification_status: "Verified Specifications",
+    overview:
+      "Audiophile-grade wireless over-ear headphones featuring Sennheiser's 42mm transducer system, hybrid adaptive ANC, and unmatched 60-hour battery endurance.",
+    specifications: [
+      { feature: "ANC Quality", value: "Hybrid Adaptive ANC with Transparency Mode", category: "Audio" },
+      { feature: "Driver Size", value: "42mm audiophile-inspired transducer", category: "Audio" },
+      { feature: "Battery Life", value: "60 hours playback via Bluetooth & ANC", category: "Battery" },
+      { feature: "Fast Charging", value: "10 mins charge = 6 hours playback (USB-C)", category: "Battery" },
+      { feature: "Bluetooth & Codecs", value: "BT 5.2 (aptX Adaptive, AAC, SBC), Multipoint", category: "Connectivity" },
+      { feature: "Weight & Design", value: "293g, lightweight padded headband", category: "Design" },
+    ],
+    pros: [
+      "Staggering 60-hour battery life with ANC enabled — 2x competitors",
+      "Dynamic acoustic clarity and expansive soundstage with 42mm drivers",
+      "Smart Pause automatically halts audio when headphones are removed",
+    ],
+    cons: [
+      "ANC is slightly less aggressive than Sony XM5 in very loud jet engines",
+      "Headband does not fold inward; swivels flat only",
+    ],
+    suitable_use_cases: [
+      "Audiophiles prioritizing acoustic fidelity and wide soundstage",
+      "Extensive travel without needing frequent recharge cycles",
+      "Daily work calls and all-day office listening",
+    ],
+    alternatives: ["sony-wh1000xm5", "bose-qc-ultra"],
+    source_links: [
+      { title: "Sennheiser Official Technical Specifications", url: "https://www.sennheiser-hearing.com", domain: "sennheiser.com", verification_type: "Official OEM Spec Sheet", verified_at: "2026-11-20" },
+    ],
+    score_ratings: { sound: 9.6, battery: 9.9, anc: 8.9, comfort: 9.1, portability: 8.4, value: 9.3 },
+    verified_at: "2026-11-28",
+  },
+  {
     id: "iphone-16",
     name: "Apple iPhone 16 (128GB)",
     brand: "Apple",

@@ -182,6 +182,10 @@ func main() {
 	e.POST("/ai/products/compare", handlers.CompareProductsMatrix, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("128K"))
 	e.POST("/ai/products/recommend", handlers.CalculateRecommendations, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("64K"))
 
+	// V8 Visual Shopping Intelligence Engine
+	e.POST("/ai/visual/analyze", handlers.AnalyzeVisualProduct, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("12M"))
+	e.POST("/ai/visual/barcode", handlers.LookupBarcode, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("64K"))
+
 	// Start server
 	port := os.Getenv("PORT")
 	if port == "" {

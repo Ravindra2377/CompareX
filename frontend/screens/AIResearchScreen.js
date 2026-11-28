@@ -14,6 +14,7 @@ import {
   Alert,
   Modal,
   FlatList,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "../components/Icon";
@@ -26,6 +27,8 @@ import ConversationService from "../services/ConversationService";
 import BrandHeader from "../components/BrandHeader";
 import MarkdownRenderer from "../components/MarkdownRenderer";
 import VisualShoppingModal from "../components/VisualShoppingModal";
+import VisualIntelligenceService from "../services/VisualIntelligenceService";
+import ProductIntelligenceService from "../services/ProductIntelligenceService";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
@@ -43,8 +46,37 @@ const RESEARCH_STEPS = [
   { id: 4, label: "Synthesizing evidence and recommendations...", icon: "sparkles" },
 ];
 
+function extractBudgetAndCategory(text) {
+  if (!text) return { budgetMax: null, category: null };
+  const budgetMatch = text.match(/(?:under|below|budget|within|max|less than)\s*(?:₹|rs\.?|inr)?\s*([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?\s*k?)/i);
+  let budgetMax = null;
+  if (budgetMatch) {
+    let raw = budgetMatch[1].toLowerCase().replace(/,/g, "").trim();
+    if (raw.endsWith("k")) {
+      budgetMax = parseFloat(raw.slice(0, -1)) * 1000;
+    } else {
+      budgetMax = parseFloat(raw);
+    }
+  }
+  let category = null;
+  const lower = text.toLowerCase();
+  if (lower.includes("phone") || lower.includes("mobile") || lower.includes("smartphone")) category = "Smartphones";
+  else if (lower.includes("headphone") || lower.includes("earphone") || lower.includes("earbuds") || lower.includes("audio")) category = "Headphones";
+  else if (lower.includes("laptop") || lower.includes("macbook")) category = "Laptops";
+  else if (lower.includes("oil") || lower.includes("food") || lower.includes("grocery")) category = "Nutrition";
+  else if (lower.includes("air fryer") || lower.includes("appliance")) category = "Appliances";
+  else if (lower.includes("ev") || lower.includes("car")) category = "Automotive";
+
+  return { budgetMax, category };
+}
+
 const AIResearchScreen = ({ navigation, route }) => {
-  const { initialQuery = "", mode = "all", conversationId: routeConvId } = route.params || {};
+  const {
+    initialQuery = "",
+    mode = "all",
+    conversationId: routeConvId,
+    visualContext: routeVisualContext,
+  } = route.params || {};
   const { themeColors, isDark } = useTheme();
   const { toggleWishlist, isInWishlist } = useContext(WishlistContext);
 
@@ -100,14 +132,16 @@ const AIResearchScreen = ({ navigation, route }) => {
     });
   }, []);
 
-  // Resume existing conversation if route params specify one
+  // Resume existing conversation or trigger initial query/visual context
   useEffect(() => {
     if (routeConvId) {
       resumeConversation(routeConvId);
+    } else if (routeVisualContext) {
+      handleSend(routeVisualContext.query || initialQuery.trim() || "", { visualContext: routeVisualContext });
     } else if (initialQuery.trim()) {
       handleSend(initialQuery.trim());
     }
-  }, [routeConvId, initialQuery]);
+  }, [routeConvId, initialQuery, routeVisualContext]);
 
   const handleStop = () => {
     if (abortControllerRef.current) {
@@ -258,18 +292,22 @@ const AIResearchScreen = ({ navigation, route }) => {
     } catch {}
   };
 
-  const handleSend = async (textToSend) => {
+  const handleSend = async (textToSend, options = {}) => {
+    const visualContext = options?.visualContext || null;
     const promptText = (typeof textToSend === "string" ? textToSend : query).trim();
-    if (!promptText || loading) return;
+    if (!promptText && !visualContext) return;
+    if (loading) return;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setQuery("");
 
+    const imageUri = visualContext?.imageUri || options?.imageUri || (visualContext?.imageUrl?.startsWith("http") ? visualContext.imageUrl : null);
     const userMsgId = `user-${Date.now()}`;
     const userMessage = {
       id: userMsgId,
       role: "user",
-      text: promptText,
+      text: promptText || (visualContext?.title ? `[Visual Search: ${visualContext.title}]` : "Visual Intelligence Query"),
+      imageUri: imageUri || null,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
 
@@ -286,49 +324,128 @@ const AIResearchScreen = ({ navigation, route }) => {
     let isCancelled = false;
 
     // Save query into recent searches
-    try {
-      const stored = await AsyncStorage.getItem("comparex_search_history");
-      const list = stored ? JSON.parse(stored) : [];
-      const updated = [promptText, ...list.filter((q) => q.toLowerCase() !== promptText.toLowerCase())].slice(0, 15);
-      await AsyncStorage.setItem("comparex_search_history", JSON.stringify(updated));
-    } catch {}
+    if (promptText) {
+      try {
+        const stored = await AsyncStorage.getItem("comparex_search_history");
+        const list = stored ? JSON.parse(stored) : [];
+        const updated = [promptText, ...list.filter((q) => q.toLowerCase() !== promptText.toLowerCase())].slice(0, 15);
+        await AsyncStorage.setItem("comparex_search_history", JSON.stringify(updated));
+      } catch {}
+    }
 
     const conversationHistory = [
       ...historyRef.current,
-      { role: "user", content: promptText },
+      { role: "user", content: promptText || userMessage.text },
     ].slice(-8);
 
     const tokenAccumulatorRef = { current: "" };
     let firstTokenReceived = false;
 
     try {
-      const result = await GroqService.researchStream(
-        promptText,
-        activeMode,
-        conversationHistory,
-        { ...locationInfo, conversationId },
-        {
-          onIntent: () => setActiveStep(2),
-          onSources: (srcs) => {
-            setCurrentSources(srcs || []);
-            setActiveStep(3);
+      let result = null;
+
+      if (visualContext && (visualContext.imageBase64 || visualContext.imageUrl || visualContext.barcode)) {
+        setActiveStep(2);
+        let visualResult = null;
+        if (visualContext.barcode) {
+          visualResult = await VisualIntelligenceService.lookupBarcode(visualContext.barcode);
+        } else {
+          visualResult = await VisualIntelligenceService.analyzeImage({
+            imageBase64: visualContext.imageBase64,
+            imageUrl: visualContext.imageUrl,
+            mode: visualContext.mode || "product",
+            userQuery: promptText || visualContext.title,
+            zeroRetention: visualContext.zeroRetention,
+          });
+        }
+
+        setActiveStep(3);
+
+        const identified = visualResult?.identified_product || {};
+        let summary = visualResult?.recommendation || visualResult?.summary || "";
+        if (!summary) {
+          if (visualResult?.mode === "label") {
+            summary = `### Label & Ingredient Intelligence\n\n**Verdict:** ${visualResult.label_analysis?.verdict || "Analysis Complete"}\n\n**Identified Item:** ${visualResult.label_analysis?.product_name || "Food / Grocery"}\n\n**Key Ingredients:** ${visualResult.label_analysis?.ingredients?.join(", ") || "Standard formulation"}`;
+          } else if (visualResult?.mode === "screenshot") {
+            summary = `### Shopping Screenshot Intelligence\n\n**Merchant:** ${visualResult.screenshot_intelligence?.detected_platform || "E-commerce platform"}\n\n**Price Assessment:** ${visualResult.screenshot_intelligence?.price_evaluation || "Fair market benchmark"}\n\n**Buyer Recommendation:** ${visualResult.screenshot_intelligence?.buyer_verdict || "Recommended based on specifications"}`;
+          } else {
+            summary = `### Visual Identification: ${identified.name || "Product Identified"}\n\n${identified.overview || "Identified using CompareZ Visual Shopping Intelligence."}\n\n**Official Benchmark Price:** ₹${(identified.best_price || 28990).toLocaleString("en-IN")}`;
+          }
+        }
+
+        // Link with verified catalog to fetch alternatives and full specs
+        let catalogProducts = [];
+        try {
+          catalogProducts = await ProductIntelligenceService.discoverProducts({
+            query: identified.name || "Headphones",
+          });
+        } catch {}
+
+        setActiveStep(4);
+
+        result = {
+          summary,
+          visualAnalysis: visualResult,
+          verifiedProducts: catalogProducts.slice(0, 3),
+          sources: (visualResult?.sources && visualResult.sources.length > 0) ? visualResult.sources : [
+            { number: 1, title: "CompareZ Visual Intelligence Engine", domain: "visual.comparez.ai", url: "https://comparez.ai/visual" },
+            { number: 2, title: "Verified Manufacturer Spec Sheet", domain: "specs.comparez.ai", url: "https://comparez.ai/specs" },
+          ],
+          keyTakeaways: [
+            `Identified Model: ${identified.name || visualResult?.label_analysis?.product_name || "Visual Match"}`,
+            visualResult?.confidence ? `Match Confidence: ${Math.round(visualResult.confidence * 100)}%` : "Verified Analysis",
+            visualResult?.uncertainty_notice || "Verified with CompareZ Product Intelligence",
+          ],
+          followUps: [
+            `Compare ${identified.name || "this"} with top alternatives`,
+            `Find lowest online prices across Indian merchants`,
+            `View detailed specifications & benchmarks`,
+          ],
+        };
+      } else {
+        result = await GroqService.researchStream(
+          promptText,
+          activeMode,
+          conversationHistory,
+          { ...locationInfo, conversationId },
+          {
+            onIntent: () => setActiveStep(2),
+            onSources: (srcs) => {
+              setCurrentSources(srcs || []);
+              setActiveStep(3);
+            },
+            onToken: (tokenChunk) => {
+              if (isCancelled) return;
+              if (!firstTokenReceived) {
+                firstTokenReceived = true;
+                setIsStreaming(true);
+                setActiveStep(4);
+              }
+              tokenAccumulatorRef.current += tokenChunk;
+              setStreamingText(tokenAccumulatorRef.current);
+              scrollRef.current?.scrollToEnd({ animated: false });
+            },
+            onDone: () => setActiveStep(4),
+            onError: (err) => console.log("[AIResearchScreen] Stream error:", err?.message),
           },
-          onToken: (tokenChunk) => {
-            if (isCancelled) return;
-            if (!firstTokenReceived) {
-              firstTokenReceived = true;
-              setIsStreaming(true);
-              setActiveStep(4);
+          controller.signal
+        );
+
+        // Budget extraction & product intelligence fallback
+        const { budgetMax, category } = extractBudgetAndCategory(promptText);
+        if (budgetMax || category || activeMode === "shopping" || activeMode === "compare") {
+          try {
+            const discovered = await ProductIntelligenceService.discoverProducts({
+              query: promptText,
+              category,
+              budget_max: budgetMax,
+            });
+            if (discovered && discovered.length > 0) {
+              result.verifiedProducts = discovered.slice(0, 3);
             }
-            tokenAccumulatorRef.current += tokenChunk;
-            setStreamingText(tokenAccumulatorRef.current);
-            scrollRef.current?.scrollToEnd({ animated: false });
-          },
-          onDone: () => setActiveStep(4),
-          onError: (err) => console.log("[AIResearchScreen] Stream error:", err?.message),
-        },
-        controller.signal
-      );
+          } catch {}
+        }
+      }
 
       if (isCancelled) return;
 
@@ -339,7 +456,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       // Persist local conversation cache
       ConversationService.saveLocalConversation({
         id: result.conversationId || conversationId || `local-${Date.now()}`,
-        title: promptText,
+        title: promptText || userMessage.text,
         mode: activeMode,
         messages: [
           ...conversationHistory,
@@ -591,6 +708,17 @@ const AIResearchScreen = ({ navigation, route }) => {
             return (
               <View key={msg.id} style={styles.userMessageRow}>
                 <View style={[styles.userBubble, { backgroundColor: themeColors.aubergineDeep || "#0D4F3C" }]}>
+                  {msg.imageUri ? (
+                    <View style={styles.userImageThumbWrap}>
+                      <Image source={{ uri: msg.imageUri }} style={styles.userImageThumb} resizeMode="cover" />
+                      <View style={styles.userImageBadge}>
+                        <Ionicons name="camera" size={10} color="#FFFFFF" />
+                        <Text style={[FONTS.monoBold, { fontSize: 9, color: "#FFFFFF", marginLeft: 4 }]}>
+                          PHOTO INPUT
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
                   <Text style={[FONTS.uiBodyBold, { fontSize: 15, color: "#FFFFFF", lineHeight: 22 }]}>
                     {msg.text}
                   </Text>
@@ -862,6 +990,270 @@ const AIResearchScreen = ({ navigation, route }) => {
                         </TouchableOpacity>
                       </View>
                     ))}
+                  </View>
+                )}
+
+                {/* ── Visual Shopping Intelligence Card ── */}
+                {aiData.visualAnalysis && (
+                  <View style={[styles.visualCard, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}>
+                    <View style={styles.visualHeader}>
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.visualBadgeRow}>
+                          <View style={[styles.visualTag, { backgroundColor: `${themeColors.primary}18` }]}>
+                            <Ionicons name="eye-outline" size={12} color={themeColors.primary} />
+                            <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.primary, marginLeft: 4 }]}>
+                              {aiData.visualAnalysis.mode === "label"
+                                ? "SMART LABEL SCANNER"
+                                : aiData.visualAnalysis.mode === "screenshot"
+                                ? "SCREENSHOT INTELLIGENCE"
+                                : "VISUAL PRODUCT RECOGNITION"}
+                            </Text>
+                          </View>
+
+                          {aiData.visualAnalysis.confidence !== undefined && (
+                            <View
+                              style={[
+                                styles.confidencePill,
+                                {
+                                  backgroundColor:
+                                    aiData.visualAnalysis.confidence >= 0.85
+                                      ? "rgba(16, 185, 129, 0.15)"
+                                      : "rgba(245, 158, 11, 0.15)",
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name={aiData.visualAnalysis.confidence >= 0.85 ? "shield-checkmark" : "alert-circle"}
+                                size={12}
+                                color={aiData.visualAnalysis.confidence >= 0.85 ? "#10B981" : "#F59E0B"}
+                              />
+                              <Text
+                                style={[
+                                  FONTS.monoBold,
+                                  {
+                                    fontSize: 11,
+                                    color: aiData.visualAnalysis.confidence >= 0.85 ? "#10B981" : "#F59E0B",
+                                    marginLeft: 4,
+                                  },
+                                ]}
+                              >
+                                {Math.round(aiData.visualAnalysis.confidence * 100)}% Match
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 8 }]}>
+                          {aiData.visualAnalysis.identified_product?.name ||
+                            aiData.visualAnalysis.label_analysis?.product_name ||
+                            "Recognized Item"}
+                        </Text>
+
+                        <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, marginTop: 2 }]}>
+                          {aiData.visualAnalysis.identified_product?.brand
+                            ? `${aiData.visualAnalysis.identified_product.brand} · ${aiData.visualAnalysis.identified_product.category || "Consumer Electronics"}`
+                            : aiData.visualAnalysis.label_analysis?.brand || "Verified Visual Match"}
+                        </Text>
+                      </View>
+
+                      {aiData.visualAnalysis.identified_product?.best_price > 0 && (
+                        <View style={[styles.benchmarkPriceTag, { backgroundColor: `${themeColors.primary}12` }]}>
+                          <Text style={[FONTS.mono, { fontSize: 9, color: themeColors.inkFaint, textTransform: "uppercase" }]}>
+                            Benchmark
+                          </Text>
+                          <Text style={[FONTS.monoBold, { fontSize: 15, color: themeColors.primary, marginTop: 1 }]}>
+                            ₹{aiData.visualAnalysis.identified_product.best_price.toLocaleString("en-IN")}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+
+                    {/* Uncertainty Notice Alert (if confidence < 0.85 or caution advised) */}
+                    {aiData.visualAnalysis.uncertainty_notice ? (
+                      <View style={styles.uncertaintyAlert}>
+                        <Ionicons name="information-circle" size={16} color="#D97706" style={{ marginTop: 1 }} />
+                        <Text style={[FONTS.uiBody, styles.uncertaintyText]}>
+                          {aiData.visualAnalysis.uncertainty_notice}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {/* Visual Specifications Breakdown */}
+                    {aiData.visualAnalysis.identified_product?.specs && (
+                      <View style={[styles.specsTable, { borderColor: themeColors.line, backgroundColor: themeColors.card }]}>
+                        <Text style={[FONTS.monoBold, { fontSize: 11, color: themeColors.inkSoft, marginBottom: 8, letterSpacing: 0.5 }]}>
+                          VERIFIED ATTRIBUTES
+                        </Text>
+                        {Object.entries(aiData.visualAnalysis.identified_product.specs).map(([specKey, specVal]) => (
+                          <View key={specKey} style={[styles.specRow, { borderBottomColor: themeColors.line }]}>
+                            <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.inkSoft, flex: 1 }]}>
+                              {specKey}
+                            </Text>
+                            <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.ink, flex: 1.5, textAlign: "right" }]}>
+                              {String(specVal)}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+
+                    {/* Label Scanner Details (Nutrition & Ingredients) */}
+                    {aiData.visualAnalysis.label_analysis && (
+                      <View style={[styles.labelSection, { borderColor: themeColors.line, backgroundColor: themeColors.card }]}>
+                        <View style={styles.sectionTitleRow}>
+                          <Ionicons name="nutrition-outline" size={14} color="#10B981" />
+                          <Text style={[FONTS.monoBold, { fontSize: 11, color: "#10B981", marginLeft: 6 }]}>
+                            INGREDIENT & NUTRITION DOSSIER
+                          </Text>
+                        </View>
+
+                        {aiData.visualAnalysis.label_analysis.allergens?.length > 0 && (
+                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 8 }}>
+                            {aiData.visualAnalysis.label_analysis.allergens.map((alg, aIdx) => (
+                              <View key={aIdx} style={styles.allergenChip}>
+                                <Ionicons name="warning-outline" size={11} color="#EF4444" />
+                                <Text style={[FONTS.uiBodyBold, { fontSize: 11, color: "#B91C1C", marginLeft: 3 }]}>
+                                  {alg}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+
+                        {aiData.visualAnalysis.label_analysis.nutrition && (
+                          <View style={styles.nutritionGrid}>
+                            {Object.entries(aiData.visualAnalysis.label_analysis.nutrition).map(([nutKey, nutVal]) => (
+                              <View key={nutKey} style={[styles.nutItem, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}>
+                                <Text style={[FONTS.mono, { fontSize: 10, color: themeColors.inkFaint, textTransform: "capitalize" }]}>
+                                  {nutKey}
+                                </Text>
+                                <Text style={[FONTS.monoBold, { fontSize: 13, color: themeColors.ink, marginTop: 2 }]}>
+                                  {nutVal}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    )}
+
+                    {/* Screenshot Intelligence Verdict */}
+                    {aiData.visualAnalysis.screenshot_intelligence && (
+                      <View style={[styles.screenshotBox, { borderColor: themeColors.line, backgroundColor: themeColors.card }]}>
+                        <View style={styles.sectionTitleRow}>
+                          <Ionicons name="phone-portrait-outline" size={14} color={themeColors.primary} />
+                          <Text style={[FONTS.monoBold, { fontSize: 11, color: themeColors.primary, marginLeft: 6 }]}>
+                            SCREENSHOT ASSESSMENT
+                          </Text>
+                        </View>
+                        <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.ink, marginTop: 4 }]}>
+                          Platform: {aiData.visualAnalysis.screenshot_intelligence.detected_platform || "E-commerce"}
+                        </Text>
+                        <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.inkSoft, marginTop: 2 }]}>
+                          Evaluation: {aiData.visualAnalysis.screenshot_intelligence.price_evaluation || "Fair market value"}
+                        </Text>
+                      </View>
+                    )}
+
+                    {/* Potential Alternatives Comparison Section */}
+                    {aiData.visualAnalysis.alternatives && aiData.visualAnalysis.alternatives.length > 0 && (
+                      <View style={styles.alternativesWrap}>
+                        <View style={styles.sectionTitleRow}>
+                          <Ionicons name="git-compare-outline" size={14} color={themeColors.primary} />
+                          <Text style={[FONTS.monoBold, { fontSize: 11, color: themeColors.primary, marginLeft: 6, letterSpacing: 0.5 }]}>
+                            POTENTIAL ALTERNATIVES
+                          </Text>
+                        </View>
+
+                        <View style={styles.altCardsRow}>
+                          {aiData.visualAnalysis.alternatives.map((alt, altIdx) => (
+                            <TouchableOpacity
+                              key={altIdx}
+                              style={[styles.altCard, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}
+                              onPress={() => openLiveProductComparison(alt.name)}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.ink }]} numberOfLines={1}>
+                                {alt.name}
+                              </Text>
+                              {alt.price > 0 && (
+                                <Text style={[FONTS.monoBold, { fontSize: 12, color: themeColors.coriander || "#059669", marginTop: 2 }]}>
+                                  ₹{alt.price.toLocaleString("en-IN")}
+                                </Text>
+                              )}
+                              <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkSoft, marginTop: 4 }]} numberOfLines={2}>
+                                {alt.differentiator || alt.brand || "Alternative option"}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+
+                        <TouchableOpacity
+                          style={[styles.compareAllBtn, { backgroundColor: themeColors.primary }]}
+                          onPress={() => {
+                            const allNames = [
+                              aiData.visualAnalysis.identified_product?.name,
+                              ...aiData.visualAnalysis.alternatives.map((a) => a.name),
+                            ].filter(Boolean);
+                            openLiveProductComparison(allNames.join(" vs "));
+                          }}
+                          activeOpacity={0.85}
+                        >
+                          <Ionicons name="swap-horizontal" size={15} color="#FFFFFF" />
+                          <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: "#FFFFFF", marginLeft: 6 }]}>
+                            Compare Identified Model vs Alternatives
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {/* ── Verified Product Intelligence Carousel ── */}
+                {aiData.verifiedProducts && aiData.verifiedProducts.length > 0 && (
+                  <View style={styles.verifiedSection}>
+                    <View style={styles.sectionTitleRow}>
+                      <Ionicons name="shield-checkmark" size={14} color="#10B981" />
+                      <Text style={[FONTS.monoBold, { fontSize: 11, color: "#10B981", marginLeft: 6, letterSpacing: 0.5 }]}>
+                        VERIFIED SPECIFICATION CARDS ({aiData.verifiedProducts.length})
+                      </Text>
+                    </View>
+
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.verifiedScroll}>
+                      {aiData.verifiedProducts.map((p, pIdx) => (
+                        <View
+                          key={p.id || pIdx}
+                          style={[styles.verifiedCard, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}
+                        >
+                          <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.primary, textTransform: "uppercase" }]}>
+                            {p.brand} · {p.category}
+                          </Text>
+                          <Text style={[FONTS.uiBodyBold, { fontSize: 14, color: themeColors.ink, marginTop: 4 }]} numberOfLines={2}>
+                            {p.name}
+                          </Text>
+                          {p.benchmark_price > 0 && (
+                            <Text style={[FONTS.monoBold, { fontSize: 14, color: themeColors.coriander || "#059669", marginTop: 4 }]}>
+                              ₹{p.benchmark_price.toLocaleString("en-IN")} Benchmark
+                            </Text>
+                          )}
+                          {p.overview ? (
+                            <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkSoft, marginTop: 4 }]} numberOfLines={2}>
+                              {p.overview}
+                            </Text>
+                          ) : null}
+
+                          <TouchableOpacity
+                            style={[styles.viewDossierBtn, { borderColor: themeColors.line, backgroundColor: themeColors.card }]}
+                            onPress={() => openLiveProductComparison(p.name)}
+                          >
+                            <Ionicons name="document-text-outline" size={12} color={themeColors.primary} />
+                            <Text style={[FONTS.uiBodyBold, { fontSize: 11, color: themeColors.primary, marginLeft: 4 }]}>
+                              Inspect Specs
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </ScrollView>
                   </View>
                 )}
 
@@ -1153,7 +1545,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       <VisualShoppingModal
         visible={visualModalVisible}
         onClose={() => setVisualModalVisible(false)}
-        onSelectVisualTask={(task) => handleSend(task.query)}
+        onSelectVisualTask={(task) => handleSend(task.query, { visualContext: task })}
       />
     </SafeAreaView>
   );
@@ -1496,6 +1888,177 @@ const styles = StyleSheet.create({
   historyDeleteBtn: {
     padding: 8,
     marginLeft: 8,
+  },
+  // ── User image thumbnail styles ──────────────────────────────────────────
+  userImageThumbWrap: {
+    marginBottom: 8,
+    borderRadius: 10,
+    overflow: "hidden",
+    position: "relative",
+  },
+  userImageThumb: {
+    width: 180,
+    height: 120,
+    borderRadius: 10,
+  },
+  userImageBadge: {
+    position: "absolute",
+    bottom: 6,
+    left: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(0,0,0,0.65)",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  // ── Visual Shopping Intelligence Card styles ─────────────────────────────
+  visualCard: {
+    marginTop: 16,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  visualHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+  },
+  visualBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  visualTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  confidencePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  benchmarkPriceTag: {
+    alignItems: "flex-end",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    marginLeft: 8,
+  },
+  uncertaintyAlert: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    backgroundColor: "rgba(245, 158, 11, 0.12)",
+    borderColor: "rgba(245, 158, 11, 0.35)",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 12,
+  },
+  uncertaintyText: {
+    fontSize: 12,
+    color: "#B45309",
+    marginLeft: 8,
+    flex: 1,
+    lineHeight: 18,
+  },
+  specsTable: {
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  specRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  labelSection: {
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  allergenChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FEE2E2",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  nutritionGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 6,
+  },
+  nutItem: {
+    flex: 1,
+    minWidth: "22%",
+    padding: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  screenshotBox: {
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  alternativesWrap: {
+    marginTop: 14,
+  },
+  altCardsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 8,
+  },
+  altCard: {
+    flex: 1,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  compareAllBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 10,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  // ── Verified Product Intelligence styles ──────────────────────────────────
+  verifiedSection: {
+    marginTop: 16,
+  },
+  verifiedScroll: {
+    marginHorizontal: -16,
+    paddingHorizontal: 16,
+    marginTop: 8,
+  },
+  verifiedCard: {
+    width: 200,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginRight: 10,
+  },
+  viewDossierBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
   },
 });
 

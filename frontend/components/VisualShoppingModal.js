@@ -8,10 +8,13 @@ import {
   ScrollView,
   Platform,
   Alert,
+  TextInput,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
+import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "./Icon";
 import { FONTS, SPACING, RADIUS, SHADOWS } from "../config/theme";
 import { useTheme } from "../context/ThemeContext";
@@ -23,7 +26,89 @@ import VisualIntelligenceService, {
 export default function VisualShoppingModal({ visible, onClose, onSelectVisualTask }) {
   const { themeColors, isDark } = useTheme();
   const [selectedMode, setSelectedMode] = useState(VISUAL_MODES.PRODUCT_SEARCH);
+  const [capturedImage, setCapturedImage] = useState(null); // { uri, base64, mode, title }
+  const [userQuery, setUserQuery] = useState("");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [zeroRetention, setZeroRetention] = useState(true);
 
+  // Capture photo with physical camera
+  const handleCaptureCamera = async (cap) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert(
+          "Camera Permission Required",
+          "CompareZ needs camera access to photograph products, barcode standards, and nutrition labels.",
+          [
+            { text: "Cancel", style: "cancel" },
+            { text: "Use Demo Sample", onPress: () => handleLaunchSample(cap) },
+          ],
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.7,
+        base64: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setCapturedImage({
+          uri: asset.uri,
+          base64: asset.base64,
+          mode: cap.id,
+          title: cap.title,
+        });
+        setSelectedMode(cap.id);
+      }
+    } catch (e) {
+      console.log("[VisualShoppingModal] Camera capture error:", e.message);
+      // Fallback to sample if camera unavailable (e.g. simulator)
+      handleLaunchSample(cap);
+    }
+  };
+
+  // Select image from media gallery
+  const handlePickGallery = async (cap) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert(
+          "Gallery Permission Required",
+          "CompareZ needs gallery access to upload product photographs and shopping screenshots.",
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.7,
+        base64: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setCapturedImage({
+          uri: asset.uri,
+          base64: asset.base64,
+          mode: cap.id,
+          title: cap.title,
+        });
+        setSelectedMode(cap.id);
+      }
+    } catch (e) {
+      console.log("[VisualShoppingModal] Gallery pick error:", e.message);
+      handleLaunchSample(cap);
+    }
+  };
+
+  // Launch sample test
   const handleLaunchSample = (cap) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const query = VisualIntelligenceService.buildVisualResearchQuery({
@@ -31,6 +116,7 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
       imageUrl: cap.demoSample?.imageUrl,
       barcode: cap.demoSample?.barcode,
     });
+    handleResetModal();
     onClose();
     if (onSelectVisualTask) {
       onSelectVisualTask({
@@ -39,23 +125,48 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
         imageUrl: cap.demoSample?.imageUrl,
         barcode: cap.demoSample?.barcode,
         title: cap.title,
+        isSample: true,
       });
     }
   };
 
-  const handleSimulateCamera = (cap) => {
+  // Submit captured image for AI visual analysis
+  const handleAnalyzeCaptured = async () => {
+    if (!capturedImage) return;
+    setIsAnalyzing(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    Alert.alert(
-      `${cap.title}`,
-      "Point your device camera at the product, label, or barcode.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Use Sample Photo",
-          onPress: () => handleLaunchSample(cap),
-        },
-      ],
-    );
+
+    try {
+      const cap = VISUAL_CAPABILITIES.find((c) => c.id === capturedImage.mode);
+      const query = VisualIntelligenceService.buildVisualResearchQuery({
+        mode: capturedImage.mode,
+        customNotes: userQuery,
+        imageUrl: capturedImage.uri,
+      });
+
+      handleResetModal();
+      onClose();
+
+      if (onSelectVisualTask) {
+        onSelectVisualTask({
+          mode: capturedImage.mode,
+          query,
+          imageUri: capturedImage.uri,
+          imageBase64: capturedImage.base64,
+          title: cap?.title || "Visual Analysis",
+          userQuery,
+          zeroRetention,
+        });
+      }
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  const handleResetModal = () => {
+    setCapturedImage(null);
+    setUserQuery("");
+    setIsAnalyzing(false);
   };
 
   return (
@@ -63,7 +174,10 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        handleResetModal();
+        onClose();
+      }}
     >
       <SafeAreaView
         style={[styles.container, { backgroundColor: themeColors.paper || "#0F172A" }]}
@@ -79,13 +193,16 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
                 Visual Shopping Intelligence
               </Text>
               <Text style={[FONTS.uiBody, styles.headerSubtitle, { color: themeColors.inkSoft }]}>
-                Photograph, scan, or analyze any product visually
+                Real-time camera recognition, labels & screenshot analysis
               </Text>
             </View>
           </View>
           <TouchableOpacity
             style={[styles.closeBtn, { backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "#F1F5F9" }]}
-            onPress={onClose}
+            onPress={() => {
+              handleResetModal();
+              onClose();
+            }}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Ionicons name="close" size={20} color={themeColors.ink} />
@@ -97,16 +214,82 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >
+          {/* Active Image Preview Card if user took or selected a photo */}
+          {capturedImage ? (
+            <View
+              style={[
+                styles.capturedCard,
+                { backgroundColor: themeColors.card, borderColor: "#8B5CF6" },
+              ]}
+            >
+              <View style={styles.capturedHeader}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Ionicons name="checkmark-circle" size={16} color="#10B981" />
+                  <Text style={[FONTS.uiBodyBold, { fontSize: 14, color: themeColors.ink }]}>
+                    Photograph Ready for AI Analysis
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.removeImageBtn}
+                  onPress={() => setCapturedImage(null)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="close-circle" size={20} color={themeColors.inkFaint} />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.capturedImageContainer}>
+                <Image
+                  source={{ uri: capturedImage.uri }}
+                  style={styles.capturedImage}
+                  contentFit="cover"
+                  transition={200}
+                />
+              </View>
+
+              <TextInput
+                style={[
+                  styles.notesInput,
+                  {
+                    color: themeColors.ink,
+                    borderColor: themeColors.line,
+                    backgroundColor: themeColors.paper,
+                  },
+                ]}
+                placeholder="Optional: Ask specific question (e.g. Is this worth ₹20,000?)"
+                placeholderTextColor={themeColors.inkFaint}
+                value={userQuery}
+                onChangeText={setUserQuery}
+                returnKeyType="done"
+              />
+
+              <TouchableOpacity
+                style={[styles.analyzeSubmitBtn, { backgroundColor: "#8B5CF6" }]}
+                activeOpacity={0.85}
+                onPress={handleAnalyzeCaptured}
+                disabled={isAnalyzing}
+              >
+                {isAnalyzing ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+                    <Text style={styles.analyzeSubmitText}>Analyze with Vision AI</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           <Text style={[FONTS.monoBold, styles.sectionEyebrow, { color: themeColors.inkSoft }]}>
-            SELECT VISUAL REASONING MODE
+            SELECT CAMERA OR SCANNER MODE
           </Text>
 
           {VISUAL_CAPABILITIES.map((cap) => {
             const isSelected = selectedMode === cap.id;
             return (
-              <TouchableOpacity
+              <View
                 key={cap.id}
-                activeOpacity={0.85}
                 style={[
                   styles.card,
                   {
@@ -115,7 +298,6 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
                     borderWidth: isSelected ? 1.5 : 1,
                   },
                 ]}
-                onPress={() => setSelectedMode(cap.id)}
               >
                 <View style={styles.cardHeader}>
                   <View style={[styles.badge, { backgroundColor: `${cap.badgeColor}18` }]}>
@@ -137,7 +319,7 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
                   {cap.subtitle}
                 </Text>
 
-                {/* Sample Preview Thumbnail if available */}
+                {/* Sample Preview Thumbnail */}
                 {cap.demoSample?.imageUrl ? (
                   <View style={styles.previewContainer}>
                     <Image
@@ -154,36 +336,72 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
                   </View>
                 ) : null}
 
-                {/* Card Action Buttons */}
+                {/* Actual Capture & Selection Action Buttons */}
                 <View style={styles.actionRow}>
                   <TouchableOpacity
-                    style={[styles.primaryActionBtn, { backgroundColor: cap.badgeColor }]}
+                    style={[styles.cameraActionBtn, { backgroundColor: cap.badgeColor }]}
                     activeOpacity={0.8}
-                    onPress={() => handleSimulateCamera(cap)}
+                    onPress={() => handleCaptureCamera(cap)}
                   >
                     <Ionicons name="camera" size={14} color="#FFFFFF" />
-                    <Text style={styles.primaryActionText}>Scan / Photograph</Text>
+                    <Text style={styles.actionBtnText}>Camera</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.galleryActionBtn,
+                      {
+                        borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)",
+                        backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "#F8FAFC",
+                      },
+                    ]}
+                    activeOpacity={0.8}
+                    onPress={() => handlePickGallery(cap)}
+                  >
+                    <Ionicons name="images-outline" size={14} color={themeColors.ink} />
+                    <Text style={[styles.galleryBtnText, { color: themeColors.ink }]}>Upload</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     style={[
                       styles.sampleBtn,
                       {
-                        borderColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.12)",
+                        borderColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.10)",
                       },
                     ]}
                     activeOpacity={0.8}
                     onPress={() => handleLaunchSample(cap)}
                   >
-                    <Ionicons name="sparkles" size={13} color={cap.badgeColor} />
-                    <Text style={[styles.sampleBtnText, { color: themeColors.ink }]}>
-                      Run Test Demo
+                    <Ionicons name="sparkles" size={12} color={cap.badgeColor} />
+                    <Text style={[styles.sampleBtnText, { color: themeColors.inkSoft }]}>
+                      Demo Test
                     </Text>
                   </TouchableOpacity>
                 </View>
-              </TouchableOpacity>
+              </View>
             );
           })}
+
+          {/* Privacy & Zero-Retention Notice */}
+          <View
+            style={[
+              styles.privacyNoticeBox,
+              {
+                backgroundColor: isDark ? "rgba(16, 185, 129, 0.08)" : "#F0FDF4",
+                borderColor: "rgba(16, 185, 129, 0.25)",
+              },
+            ]}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
+              <Ionicons name="shield-checkmark" size={16} color="#10B981" />
+              <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#10B981" }]}>
+                Zero-Retention Visual Privacy
+              </Text>
+            </View>
+            <Text style={[FONTS.uiBody, { fontSize: 11.5, color: themeColors.inkSoft, lineHeight: 16 }]}>
+              Photographs and screenshots are processed in-memory for inference only. Images are never retained, indexed, or shared with third-party advertisers.
+            </Text>
+          </View>
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -233,6 +451,54 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
     marginBottom: 14,
   },
+  capturedCard: {
+    borderRadius: 20,
+    borderWidth: 2,
+    padding: 16,
+    marginBottom: 20,
+    ...SHADOWS.md,
+  },
+  capturedHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  removeImageBtn: {
+    padding: 2,
+  },
+  capturedImageContainer: {
+    height: 180,
+    borderRadius: 14,
+    overflow: "hidden",
+    marginBottom: 12,
+  },
+  capturedImage: {
+    width: "100%",
+    height: "100%",
+  },
+  notesInput: {
+    ...FONTS.uiBody,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    marginBottom: 12,
+  },
+  analyzeSubmitBtn: {
+    height: 42,
+    borderRadius: 21,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  analyzeSubmitText: {
+    color: "#FFFFFF",
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
   card: {
     borderRadius: 20,
     padding: 18,
@@ -270,7 +536,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   previewContainer: {
-    height: 120,
+    height: 110,
     borderRadius: 12,
     overflow: "hidden",
     marginBottom: 14,
@@ -285,7 +551,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    paddingVertical: 6,
+    paddingVertical: 5,
     paddingHorizontal: 10,
     backgroundColor: "rgba(0, 0, 0, 0.65)",
   },
@@ -297,10 +563,10 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
   },
-  primaryActionBtn: {
-    flex: 1,
+  cameraActionBtn: {
+    flex: 1.2,
     height: 38,
     borderRadius: 19,
     flexDirection: "row",
@@ -308,14 +574,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 6,
   },
-  primaryActionText: {
+  actionBtnText: {
     color: "#FFFFFF",
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: "700",
   },
-  sampleBtn: {
+  galleryActionBtn: {
+    flex: 1,
     height: 38,
-    paddingHorizontal: 14,
     borderRadius: 19,
     borderWidth: 1,
     flexDirection: "row",
@@ -323,8 +589,28 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 5,
   },
-  sampleBtnText: {
+  galleryBtnText: {
     fontSize: 12,
     fontWeight: "600",
+  },
+  sampleBtn: {
+    height: 38,
+    paddingHorizontal: 10,
+    borderRadius: 19,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  sampleBtnText: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  privacyNoticeBox: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginTop: 8,
   },
 });

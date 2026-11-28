@@ -208,8 +208,11 @@ const HomeScreen = ({ navigation }) => {
       visualContext: {
         mode: task.mode,
         imageUrl: task.imageUrl,
+        imageUri: task.imageUri,
+        imageBase64: task.imageBase64,
         barcode: task.barcode,
         title: task.title,
+        zeroRetention: task.zeroRetention,
       },
     });
   };

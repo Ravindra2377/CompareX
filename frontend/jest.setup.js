@@ -52,6 +52,20 @@ jest.mock("expo-audio", () => ({
   },
 }));
 
+jest.mock("expo-image-picker", () => ({
+  launchCameraAsync: jest.fn().mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: "file://camera-photo.jpg", base64: "base64data", width: 800, height: 600 }],
+  }),
+  launchImageLibraryAsync: jest.fn().mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: "file://gallery-photo.jpg", base64: "base64data", width: 800, height: 600 }],
+  }),
+  requestCameraPermissionsAsync: jest.fn().mockResolvedValue({ status: "granted" }),
+  requestMediaLibraryPermissionsAsync: jest.fn().mockResolvedValue({ status: "granted" }),
+  MediaTypeOptions: { Images: "Images" },
+}));
+
 // Standard React Native mocks are provided by react-native/jest/setup above
 
 jest.mock("@react-native-async-storage/async-storage", () => ({

@@ -83,6 +83,22 @@ describe("ProductIntelligenceService", () => {
       expect(matrix.attributes.length).toBeGreaterThan(0);
       expect(matrix.verdict).toBeTruthy();
     });
+
+    it("supports three-way headphone comparison including Sennheiser Momentum 4", async () => {
+      const matrix = await ProductIntelligenceService.compareProducts([
+        "sony-wh1000xm5",
+        "bose-qc-ultra",
+        "sennheiser-momentum-4",
+      ]);
+      expect(matrix).toBeTruthy();
+      expect(matrix.products.length).toBe(3);
+      const names = matrix.products.map((p) => p.name);
+      expect(names).toContain("Sony WH-1000XM5");
+      expect(names).toContain("Bose QuietComfort Ultra");
+      expect(names).toContain("Sennheiser Momentum 4 Wireless");
+      expect(matrix.attributes.length).toBeGreaterThan(0);
+      expect(matrix.verdict).toBeTruthy();
+    });
   });
 
   describe("getPersonalizedRecommendations", () => {
