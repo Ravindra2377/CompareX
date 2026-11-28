@@ -186,6 +186,7 @@ const AIResearchScreen = ({ navigation, route }) => {
               id: `user-${m.id || Math.random()}`,
               role: "user",
               text: m.content,
+              imageUri: m.imageUri || null,
               timestamp: new Date(m.created_at || Date.now()).toLocaleTimeString([], {
                 hour: "2-digit",
                 minute: "2-digit",
@@ -214,6 +215,8 @@ const AIResearchScreen = ({ navigation, route }) => {
               summary: m.content,
               sources: m.sources || [],
               comparisonData,
+              visualAnalysis: m.visualAnalysis || null,
+              verifiedProducts: m.verifiedProducts || null,
               keyTakeaways: m.keyTakeaways || keyTakeaways,
               followUps: m.followUps || followUps,
             },
@@ -348,60 +351,121 @@ const AIResearchScreen = ({ navigation, route }) => {
         setActiveStep(2);
         let visualResult = null;
         if (visualContext.barcode) {
-          visualResult = await VisualIntelligenceService.lookupBarcode(visualContext.barcode);
+          visualResult = await VisualIntelligenceService.lookupBarcode(visualContext.barcode, controller.signal);
         } else {
           visualResult = await VisualIntelligenceService.analyzeImage({
             imageBase64: visualContext.imageBase64,
             imageUrl: visualContext.imageUrl,
-            mode: visualContext.mode || "product",
+            mode: visualContext.mode || "product_search",
             userQuery: promptText || visualContext.title,
             zeroRetention: visualContext.zeroRetention,
+            signal: controller.signal,
           });
         }
 
-        setActiveStep(3);
+        if (controller.signal.aborted || isCancelled || visualResult?.aborted) {
+          setLoading(false);
+          setActiveStep(0);
+          return;
+        }
 
-        const identified = visualResult?.identified_product || {};
-        let summary = visualResult?.recommendation || visualResult?.summary || "";
-        if (!summary) {
-          if (visualResult?.mode === "label") {
-            summary = `### Label & Ingredient Intelligence\n\n**Verdict:** ${visualResult.label_analysis?.verdict || "Analysis Complete"}\n\n**Identified Item:** ${visualResult.label_analysis?.product_name || "Food / Grocery"}\n\n**Key Ingredients:** ${visualResult.label_analysis?.ingredients?.join(", ") || "Standard formulation"}`;
-          } else if (visualResult?.mode === "screenshot") {
-            summary = `### Shopping Screenshot Intelligence\n\n**Merchant:** ${visualResult.screenshot_intelligence?.detected_platform || "E-commerce platform"}\n\n**Price Assessment:** ${visualResult.screenshot_intelligence?.price_evaluation || "Fair market benchmark"}\n\n**Buyer Recommendation:** ${visualResult.screenshot_intelligence?.buyer_verdict || "Recommended based on specifications"}`;
-          } else {
-            summary = `### Visual Identification: ${identified.name || "Product Identified"}\n\n${identified.overview || "Identified using CompareZ Visual Shopping Intelligence."}\n\n**Official Benchmark Price:** ₹${(identified.best_price || 28990).toLocaleString("en-IN")}`;
+        // Honest Error Handling: No fabricated fallbacks when image recognition fails
+        if (!visualResult || visualResult.success === false) {
+          setActiveStep(4);
+          const failureMsg = visualResult?.error || "Visual recognition could not identify the product in this image.";
+          const retryNotice = visualResult?.retryable !== false
+            ? "Please ensure clear lighting, avoid glare or blur, and frame the item or label clearly."
+            : "Please try searching by product name.";
+          result = {
+            summary: `### Visual Analysis Failed\n\n${failureMsg}\n\n**Actionable Advice:**\n• ${retryNotice}\n• Keep the camera steady and centered\n• Ensure text or barcodes are sharp and legible`,
+            visualAnalysis: visualResult,
+            verifiedProducts: [],
+            sources: [],
+            keyTakeaways: [
+              "Visual recognition failed",
+              "No verified product match could be confirmed",
+              visualResult?.retryable !== false ? "Actionable retry available" : "Service unavailable",
+            ],
+            followUps: [
+              "Search for this product by name",
+              "Retake photo with higher clarity",
+              "Scan barcode directly",
+            ],
+          };
+        } else {
+          setActiveStep(3);
+          const rawIdentified = visualResult.identified_product;
+          const identified = typeof rawIdentified === "object" && rawIdentified !== null
+            ? rawIdentified
+            : { name: typeof rawIdentified === "string" ? rawIdentified : "" };
+          const identifiedName = (identified.name || visualResult.product_name || "").trim();
+
+          // Link with verified catalog to fetch products and alternatives (no hardcoded fallback to Headphones)
+          let catalogProducts = [];
+          if (Array.isArray(visualResult.verified_products) && visualResult.verified_products.length > 0) {
+            catalogProducts = visualResult.verified_products;
+          } else if (identifiedName) {
+            try {
+              catalogProducts = await ProductIntelligenceService.discoverProducts({
+                query: identifiedName,
+                category: visualResult.category || identified.category,
+              });
+            } catch {}
           }
+
+          let summary = visualResult.recommendation || visualResult.summary || "";
+          if (!summary) {
+            if (visualResult.mode === "label" || visualResult.mode === "label_scan") {
+              const ingStr = Array.isArray(visualResult.ingredients) ? visualResult.ingredients.join(", ") : "";
+              summary = `### Label & Ingredient Intelligence\n\n**Verdict:** ${visualResult.buyer_verdict || "Analysis Complete"}\n\n**Identified Item:** ${identifiedName || "Nutrition / Grocery Label"}\n\n**Key Ingredients:** ${ingStr || "Extracted from packaging"}`;
+            } else if (visualResult.mode === "screenshot" || visualResult.mode === "screenshot_check") {
+              summary = `### Shopping Screenshot Intelligence\n\n**Product:** ${identifiedName || "Screen Item"}\n\n**Price Assessment:** ${visualResult.verdict_explanation || "Market benchmark evaluation"}\n\n**Buyer Recommendation:** ${visualResult.buyer_verdict || "Analyzed against verified benchmarks"}`;
+            } else {
+              const priceText = identified.best_price && identified.best_price > 0
+                ? `\n\n**Official Benchmark Price:** ₹${identified.best_price.toLocaleString("en-IN")}`
+                : (visualResult.observed_price && visualResult.observed_price > 0
+                    ? `\n\n**Observed Price:** ₹${visualResult.observed_price.toLocaleString("en-IN")}`
+                    : "");
+              summary = `### Visual Identification: ${identifiedName || "Product Identified"}\n\n${identified.overview || visualResult.summary || "Identified using CompareZ Visual Shopping Intelligence."}${priceText}`;
+            }
+          }
+
+          // Build authentic sources from verified products or visual result (NO fake citations)
+          const sources = [];
+          if (Array.isArray(visualResult.sources) && visualResult.sources.length > 0) {
+            sources.push(...visualResult.sources);
+          } else if (catalogProducts.length > 0 && Array.isArray(catalogProducts[0].source_links)) {
+            catalogProducts[0].source_links.forEach((s, idx) => {
+              if (s && (s.url || s.domain)) {
+                sources.push({
+                  number: idx + 1,
+                  title: s.title || s.domain || "Verified Catalog",
+                  domain: s.domain || "comparez.ai",
+                  url: s.url || "https://comparez.ai",
+                });
+              }
+            });
+          }
+
+          setActiveStep(4);
+
+          result = {
+            summary,
+            visualAnalysis: visualResult,
+            verifiedProducts: catalogProducts.slice(0, 3),
+            sources,
+            keyTakeaways: [
+              `Identified: ${identifiedName || "Visual Match"}`,
+              visualResult.confidence ? `Match Confidence: ${Math.round(visualResult.confidence * 100)}%` : "Verified Analysis",
+              visualResult.uncertainty_notice || "Verified with CompareZ Product Intelligence",
+            ],
+            followUps: [
+              identifiedName ? `Compare ${identifiedName} with top alternatives` : "Compare with top alternatives",
+              "Find lowest online prices across Indian merchants",
+              "View detailed specifications & benchmarks",
+            ],
+          };
         }
-
-        // Link with verified catalog to fetch alternatives and full specs
-        let catalogProducts = [];
-        try {
-          catalogProducts = await ProductIntelligenceService.discoverProducts({
-            query: identified.name || "Headphones",
-          });
-        } catch {}
-
-        setActiveStep(4);
-
-        result = {
-          summary,
-          visualAnalysis: visualResult,
-          verifiedProducts: catalogProducts.slice(0, 3),
-          sources: (visualResult?.sources && visualResult.sources.length > 0) ? visualResult.sources : [
-            { number: 1, title: "CompareZ Visual Intelligence Engine", domain: "visual.comparez.ai", url: "https://comparez.ai/visual" },
-            { number: 2, title: "Verified Manufacturer Spec Sheet", domain: "specs.comparez.ai", url: "https://comparez.ai/specs" },
-          ],
-          keyTakeaways: [
-            `Identified Model: ${identified.name || visualResult?.label_analysis?.product_name || "Visual Match"}`,
-            visualResult?.confidence ? `Match Confidence: ${Math.round(visualResult.confidence * 100)}%` : "Verified Analysis",
-            visualResult?.uncertainty_notice || "Verified with CompareZ Product Intelligence",
-          ],
-          followUps: [
-            `Compare ${identified.name || "this"} with top alternatives`,
-            `Find lowest online prices across Indian merchants`,
-            `View detailed specifications & benchmarks`,
-          ],
-        };
       } else {
         result = await GroqService.researchStream(
           promptText,
@@ -453,14 +517,22 @@ const AIResearchScreen = ({ navigation, route }) => {
         setConversationId(result.conversationId);
       }
 
-      // Persist local conversation cache
+      // Persist local conversation cache with visual analysis and verified products
       ConversationService.saveLocalConversation({
         id: result.conversationId || conversationId || `local-${Date.now()}`,
         title: promptText || userMessage.text,
         mode: activeMode,
         messages: [
-          ...conversationHistory,
-          { role: "assistant", content: result.summary || "" },
+          ...conversationHistory.map((h, i) => (i === conversationHistory.length - 1 && userMessage.imageUri ? { ...h, imageUri: userMessage.imageUri } : h)),
+          {
+            role: "assistant",
+            content: result.summary || "",
+            sources: result.sources || [],
+            visualAnalysis: result.visualAnalysis || null,
+            verifiedProducts: result.verifiedProducts || null,
+            keyTakeaways: result.keyTakeaways || [],
+            followUps: result.followUps || [],
+          },
         ],
       });
 
@@ -994,7 +1066,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                 )}
 
                 {/* ── Visual Shopping Intelligence Card ── */}
-                {aiData.visualAnalysis && (
+                {aiData.visualAnalysis && aiData.visualAnalysis.success !== false && (
                   <View style={[styles.visualCard, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}>
                     <View style={styles.visualHeader}>
                       <View style={{ flex: 1 }}>
@@ -1002,9 +1074,9 @@ const AIResearchScreen = ({ navigation, route }) => {
                           <View style={[styles.visualTag, { backgroundColor: `${themeColors.primary}18` }]}>
                             <Ionicons name="eye-outline" size={12} color={themeColors.primary} />
                             <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.primary, marginLeft: 4 }]}>
-                              {aiData.visualAnalysis.mode === "label"
+                              {aiData.visualAnalysis.mode === "label" || aiData.visualAnalysis.mode === "label_scan"
                                 ? "SMART LABEL SCANNER"
-                                : aiData.visualAnalysis.mode === "screenshot"
+                                : aiData.visualAnalysis.mode === "screenshot" || aiData.visualAnalysis.mode === "screenshot_check"
                                 ? "SCREENSHOT INTELLIGENCE"
                                 : "VISUAL PRODUCT RECOGNITION"}
                             </Text>
@@ -1045,24 +1117,25 @@ const AIResearchScreen = ({ navigation, route }) => {
 
                         <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 8 }]}>
                           {aiData.visualAnalysis.identified_product?.name ||
+                            (typeof aiData.visualAnalysis.identified_product === "string" ? aiData.visualAnalysis.identified_product : "") ||
                             aiData.visualAnalysis.label_analysis?.product_name ||
                             "Recognized Item"}
                         </Text>
 
                         <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, marginTop: 2 }]}>
                           {aiData.visualAnalysis.identified_product?.brand
-                            ? `${aiData.visualAnalysis.identified_product.brand} · ${aiData.visualAnalysis.identified_product.category || "Consumer Electronics"}`
+                            ? `${aiData.visualAnalysis.identified_product.brand} · ${aiData.visualAnalysis.identified_product.category || aiData.visualAnalysis.category || "Consumer Product"}`
                             : aiData.visualAnalysis.label_analysis?.brand || "Verified Visual Match"}
                         </Text>
                       </View>
 
-                      {aiData.visualAnalysis.identified_product?.best_price > 0 && (
+                      {(aiData.visualAnalysis.identified_product?.best_price > 0 || aiData.visualAnalysis.observed_price > 0) && (
                         <View style={[styles.benchmarkPriceTag, { backgroundColor: `${themeColors.primary}12` }]}>
                           <Text style={[FONTS.mono, { fontSize: 9, color: themeColors.inkFaint, textTransform: "uppercase" }]}>
-                            Benchmark
+                            {aiData.visualAnalysis.identified_product?.best_price > 0 ? "Benchmark" : "Observed Price"}
                           </Text>
                           <Text style={[FONTS.monoBold, { fontSize: 15, color: themeColors.primary, marginTop: 1 }]}>
-                            ₹{aiData.visualAnalysis.identified_product.best_price.toLocaleString("en-IN")}
+                            ₹{(aiData.visualAnalysis.identified_product?.best_price || aiData.visualAnalysis.observed_price).toLocaleString("en-IN")}
                           </Text>
                         </View>
                       )}
@@ -1079,7 +1152,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                     ) : null}
 
                     {/* Visual Specifications Breakdown */}
-                    {aiData.visualAnalysis.identified_product?.specs && (
+                    {aiData.visualAnalysis.identified_product?.specs && Object.keys(aiData.visualAnalysis.identified_product.specs).length > 0 && (
                       <View style={[styles.specsTable, { borderColor: themeColors.line, backgroundColor: themeColors.card }]}>
                         <Text style={[FONTS.monoBold, { fontSize: 11, color: themeColors.inkSoft, marginBottom: 8, letterSpacing: 0.5 }]}>
                           VERIFIED ATTRIBUTES
@@ -1098,7 +1171,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                     )}
 
                     {/* Label Scanner Details (Nutrition & Ingredients) */}
-                    {aiData.visualAnalysis.label_analysis && (
+                    {(aiData.visualAnalysis.label_analysis || (aiData.visualAnalysis.ingredients && aiData.visualAnalysis.ingredients.length > 0) || aiData.visualAnalysis.nutrition_facts) && (
                       <View style={[styles.labelSection, { borderColor: themeColors.line, backgroundColor: themeColors.card }]}>
                         <View style={styles.sectionTitleRow}>
                           <Ionicons name="nutrition-outline" size={14} color="#10B981" />
@@ -1107,9 +1180,9 @@ const AIResearchScreen = ({ navigation, route }) => {
                           </Text>
                         </View>
 
-                        {aiData.visualAnalysis.label_analysis.allergens?.length > 0 && (
+                        {((aiData.visualAnalysis.allergens && aiData.visualAnalysis.allergens.length > 0) || (aiData.visualAnalysis.label_analysis?.allergens?.length > 0)) && (
                           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 8 }}>
-                            {aiData.visualAnalysis.label_analysis.allergens.map((alg, aIdx) => (
+                            {(aiData.visualAnalysis.allergens || aiData.visualAnalysis.label_analysis?.allergens || []).map((alg, aIdx) => (
                               <View key={aIdx} style={styles.allergenChip}>
                                 <Ionicons name="warning-outline" size={11} color="#EF4444" />
                                 <Text style={[FONTS.uiBodyBold, { fontSize: 11, color: "#B91C1C", marginLeft: 3 }]}>
@@ -1120,9 +1193,9 @@ const AIResearchScreen = ({ navigation, route }) => {
                           </View>
                         )}
 
-                        {aiData.visualAnalysis.label_analysis.nutrition && (
+                        {(aiData.visualAnalysis.nutrition_facts || aiData.visualAnalysis.label_analysis?.nutrition) && (
                           <View style={styles.nutritionGrid}>
-                            {Object.entries(aiData.visualAnalysis.label_analysis.nutrition).map(([nutKey, nutVal]) => (
+                            {Object.entries(aiData.visualAnalysis.nutrition_facts || aiData.visualAnalysis.label_analysis?.nutrition || {}).map(([nutKey, nutVal]) => (
                               <View key={nutKey} style={[styles.nutItem, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}>
                                 <Text style={[FONTS.mono, { fontSize: 10, color: themeColors.inkFaint, textTransform: "capitalize" }]}>
                                   {nutKey}
@@ -1138,7 +1211,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                     )}
 
                     {/* Screenshot Intelligence Verdict */}
-                    {aiData.visualAnalysis.screenshot_intelligence && (
+                    {(aiData.visualAnalysis.screenshot_intelligence || (aiData.visualAnalysis.buyer_verdict && (aiData.visualAnalysis.mode === "screenshot" || aiData.visualAnalysis.mode === "screenshot_check"))) && (
                       <View style={[styles.screenshotBox, { borderColor: themeColors.line, backgroundColor: themeColors.card }]}>
                         <View style={styles.sectionTitleRow}>
                           <Ionicons name="phone-portrait-outline" size={14} color={themeColors.primary} />
@@ -1147,16 +1220,16 @@ const AIResearchScreen = ({ navigation, route }) => {
                           </Text>
                         </View>
                         <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.ink, marginTop: 4 }]}>
-                          Platform: {aiData.visualAnalysis.screenshot_intelligence.detected_platform || "E-commerce"}
+                          Verdict: {aiData.visualAnalysis.buyer_verdict || aiData.visualAnalysis.screenshot_intelligence?.buyer_verdict || "Evaluated"}
                         </Text>
                         <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.inkSoft, marginTop: 2 }]}>
-                          Evaluation: {aiData.visualAnalysis.screenshot_intelligence.price_evaluation || "Fair market value"}
+                          Evaluation: {aiData.visualAnalysis.verdict_explanation || aiData.visualAnalysis.screenshot_intelligence?.price_evaluation || "Fair market value"}
                         </Text>
                       </View>
                     )}
 
                     {/* Potential Alternatives Comparison Section */}
-                    {aiData.visualAnalysis.alternatives && aiData.visualAnalysis.alternatives.length > 0 && (
+                    {((aiData.visualAnalysis.alternative_products && aiData.visualAnalysis.alternative_products.length > 0) || (aiData.visualAnalysis.alternatives && aiData.visualAnalysis.alternatives.length > 0)) && (
                       <View style={styles.alternativesWrap}>
                         <View style={styles.sectionTitleRow}>
                           <Ionicons name="git-compare-outline" size={14} color={themeColors.primary} />
@@ -1166,7 +1239,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                         </View>
 
                         <View style={styles.altCardsRow}>
-                          {aiData.visualAnalysis.alternatives.map((alt, altIdx) => (
+                          {(aiData.visualAnalysis.alternative_products || aiData.visualAnalysis.alternatives).map((alt, altIdx) => (
                             <TouchableOpacity
                               key={altIdx}
                               style={[styles.altCard, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}
@@ -1176,9 +1249,9 @@ const AIResearchScreen = ({ navigation, route }) => {
                               <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.ink }]} numberOfLines={1}>
                                 {alt.name}
                               </Text>
-                              {alt.price > 0 && (
+                              {(alt.benchmark_price > 0 || alt.price > 0) && (
                                 <Text style={[FONTS.monoBold, { fontSize: 12, color: themeColors.coriander || "#059669", marginTop: 2 }]}>
-                                  ₹{alt.price.toLocaleString("en-IN")}
+                                  ₹{(alt.benchmark_price || alt.price).toLocaleString("en-IN")}
                                 </Text>
                               )}
                               <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkSoft, marginTop: 4 }]} numberOfLines={2}>
@@ -1191,9 +1264,10 @@ const AIResearchScreen = ({ navigation, route }) => {
                         <TouchableOpacity
                           style={[styles.compareAllBtn, { backgroundColor: themeColors.primary }]}
                           onPress={() => {
+                            const altList = aiData.visualAnalysis.alternative_products || aiData.visualAnalysis.alternatives || [];
                             const allNames = [
                               aiData.visualAnalysis.identified_product?.name,
-                              ...aiData.visualAnalysis.alternatives.map((a) => a.name),
+                              ...altList.map((a) => a.name),
                             ].filter(Boolean);
                             openLiveProductComparison(allNames.join(" vs "));
                           }}

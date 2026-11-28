@@ -111,6 +111,33 @@ const SearchScreen = ({ navigation, route }) => {
     return { isComparison: Boolean(termA && termB), termA, termB };
   }, []);
 
+  // Parse budget limit and category hints from user search query
+  const parseBudgetFromQuery = useCallback((text) => {
+    if (!text) return { cleanQuery: "", budgetMax: null, detectedCategory: null };
+    const budgetMatch = text.match(/(?:under|below|budget|within|max|less than)\s*(?:₹|rs\.?|inr)?\s*([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?\s*k?)/i);
+    let budgetMax = null;
+    let cleanQuery = text;
+    if (budgetMatch) {
+      let raw = budgetMatch[1].toLowerCase().replace(/,/g, "").trim();
+      if (raw.endsWith("k")) {
+        budgetMax = parseFloat(raw.slice(0, -1)) * 1000;
+      } else {
+        budgetMax = parseFloat(raw);
+      }
+      cleanQuery = text.replace(budgetMatch[0], "").replace(/\s+/g, " ").trim();
+    }
+
+    let detectedCategory = null;
+    const lower = text.toLowerCase();
+    if (lower.includes("phone") || lower.includes("mobile") || lower.includes("smartphone")) detectedCategory = "Smartphones";
+    else if (lower.includes("headphone") || lower.includes("earphone") || lower.includes("earbuds") || lower.includes("audio")) detectedCategory = "Headphones";
+    else if (lower.includes("laptop") || lower.includes("macbook")) detectedCategory = "Laptops & Computing";
+    else if (lower.includes("oil") || lower.includes("food") || lower.includes("grocery")) detectedCategory = "Groceries & Nutrition";
+    else if (lower.includes("air fryer") || lower.includes("appliance")) detectedCategory = "Home Appliances";
+
+    return { cleanQuery: cleanQuery || text, budgetMax, detectedCategory };
+  }, []);
+
   const handleSearch = useCallback(
     async (searchTerm) => {
       const q = (searchTerm || query).trim();
@@ -119,13 +146,15 @@ const SearchScreen = ({ navigation, route }) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
       const compIntent = parseComparisonQuery(q);
+      const { cleanQuery, budgetMax, detectedCategory } = parseBudgetFromQuery(q);
+      const targetCategory = selectedCategory !== "All" ? selectedCategory : (detectedCategory || undefined);
 
       try {
         if (compIntent.isComparison) {
-          // Discover products for both terms in parallel
+          // Discover products for both terms in parallel with budget constraint
           const [prodsA, prodsB] = await Promise.all([
-            ProductIntelligenceService.discoverProducts({ query: compIntent.termA }),
-            ProductIntelligenceService.discoverProducts({ query: compIntent.termB }),
+            ProductIntelligenceService.discoverProducts({ query: compIntent.termA, budget_max: budgetMax }),
+            ProductIntelligenceService.discoverProducts({ query: compIntent.termB, budget_max: budgetMax }),
           ]);
           const combined = [];
           if (prodsA && prodsA[0]) combined.push(prodsA[0]);
@@ -140,16 +169,18 @@ const SearchScreen = ({ navigation, route }) => {
           } else {
             setActiveComparison(null);
             const prods = await ProductIntelligenceService.discoverProducts({
-              query: q,
-              category: selectedCategory === "All" ? undefined : selectedCategory,
+              query: cleanQuery || q,
+              category: targetCategory,
+              budget_max: budgetMax,
             });
             setResults(prods || []);
           }
         } else {
           setActiveComparison(null);
           const prods = await ProductIntelligenceService.discoverProducts({
-            query: q,
-            category: selectedCategory === "All" ? undefined : selectedCategory,
+            query: cleanQuery || q,
+            category: targetCategory,
+            budget_max: budgetMax,
           });
           setResults(prods || []);
         }
@@ -167,7 +198,7 @@ const SearchScreen = ({ navigation, route }) => {
         useNativeDriver: true,
       }).start();
     },
-    [query, parseComparisonQuery, selectedCategory, searchAnimation],
+    [query, parseComparisonQuery, parseBudgetFromQuery, selectedCategory, searchAnimation],
   );
 
   // Dynamic discovery on category change or initial load

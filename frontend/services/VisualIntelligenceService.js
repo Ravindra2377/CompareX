@@ -86,9 +86,9 @@ export const VISUAL_CAPABILITIES = [
     promptTemplate:
       "Look up this barcode and extract verified manufacturer identity, certified specifications, and benchmark retail price.",
     demoSample: {
-      name: "Standard Retail Barcode 8901030381023",
+      name: "Standard Retail Barcode 8901030381027",
       imageUrl: null,
-      barcode: "8901030381023",
+      barcode: "8901030381027",
     },
   },
 ];
@@ -115,7 +115,33 @@ const VisualIntelligenceService = {
   },
 
   /**
+   * Validates standard GS1 barcode format and Modulo-10 checksum (GTIN-8, UPC-A 12, EAN-13, GTIN-14).
+   */
+  validateGTIN(code) {
+    if (!code) return false;
+    const clean = String(code).trim();
+    const l = clean.length;
+    if (l !== 8 && l !== 12 && l !== 13 && l !== 14) {
+      return false;
+    }
+    for (let i = 0; i < l; i++) {
+      if (clean[i] < "0" || clean[i] > "9") {
+        return false;
+      }
+    }
+    let sum = 0;
+    let multiplier = 3;
+    for (let i = l - 2; i >= 0; i--) {
+      sum += parseInt(clean[i], 10) * multiplier;
+      multiplier = multiplier === 3 ? 1 : 3;
+    }
+    const checkDigit = (10 - (sum % 10)) % 10;
+    return checkDigit === parseInt(clean[l - 1], 10);
+  },
+
+  /**
    * Performs end-to-end visual analysis by transmitting the image to the backend vision model.
+   * Supports AbortSignal for user cancellation.
    */
   async analyzeImage({
     imageBase64,
@@ -124,6 +150,7 @@ const VisualIntelligenceService = {
     userQuery = "",
     budgetMax = 0,
     zeroRetention = true,
+    signal,
   } = {}) {
     try {
       const resp = await fetch(`${API_URL}/ai/visual/analyze`, {
@@ -137,49 +164,60 @@ const VisualIntelligenceService = {
           budget_max: budgetMax,
           zero_retention: zeroRetention,
         }),
+        signal,
       });
 
       if (resp.ok) {
-        return await resp.json();
+        const data = await resp.json();
+        return {
+          ...data,
+          success: true,
+        };
       }
-    } catch (err) {
-      console.log("[VisualIntelligenceService] Analysis error:", err?.message);
-    }
 
-    // Client-side fallback if backend vision service is unreachable
-    const cap = VISUAL_CAPABILITIES.find((c) => c.id === mode);
-    return {
-      mode,
-      identified_product: cap?.demoSample?.name || "Scanned Consumer Product",
-      brand: "Detected Product",
-      model: "Standard Edition",
-      confidence: 0.88,
-      uncertainty_notice:
-        "Offline analysis performed. Please confirm exact hardware model number on the device.",
-      category: "Shopping Intelligence",
-      summary:
-        "Visual feature profile successfully matched against offline reference intelligence.",
-      buyer_verdict: "Recommended",
-      verdict_explanation:
-        "Verified specifications match current market expectations.",
-      verified_products: [],
-      alternative_products: [],
-      verified_at: new Date().toISOString(),
-    };
+      const errData = await resp.json().catch(() => ({}));
+      return {
+        success: false,
+        error: errData.error || "Visual recognition could not identify this product. Please ensure good lighting and try again.",
+        retryable: errData.retryable !== false,
+        code: errData.code || "ANALYSIS_FAILED",
+      };
+    } catch (err) {
+      if (err?.name === "AbortError" || signal?.aborted) {
+        throw err;
+      }
+      return {
+        success: false,
+        error: "Unable to reach visual intelligence service. Please check your network connection.",
+        retryable: true,
+        code: "NETWORK_ERROR",
+      };
+    }
   },
 
   /**
    * Looks up barcode across verified databases and open food standards registry.
    */
-  async lookupBarcode(barcode) {
+  async lookupBarcode(barcode, signal) {
     if (!barcode) return null;
     const clean = String(barcode).trim();
+
+    // Check GTIN checksum
+    if (!this.validateGTIN(clean)) {
+      return {
+        success: false,
+        barcode: clean,
+        error: `Invalid barcode format or checksum. Expected valid GS1 GTIN (8, 12, 13, or 14 digits).`,
+        retryable: true,
+      };
+    }
 
     try {
       const resp = await fetch(`${API_URL}/ai/visual/barcode`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ barcode: clean }),
+        signal,
       });
       if (resp.ok) {
         const data = await resp.json();
@@ -190,8 +228,9 @@ const VisualIntelligenceService = {
             name: item.name || item.product_name,
             product_name: item.product_name || item.name,
             confidence: item.confidence || 0.98,
-            source: data.source,
+            source: data.source || "Verified Product Registry",
             ingredients: data.ingredients || [],
+            success: true,
           };
         }
         return {
@@ -199,23 +238,30 @@ const VisualIntelligenceService = {
           name: data.name || data.product_name,
           product_name: data.product_name || data.name,
           confidence: data.confidence || 0.98,
+          success: true,
         };
       }
-    } catch {}
 
-    // Fallback lookup via catalog discovery
-    const fallback = await ProductIntelligenceService.discoverProducts({ query: clean });
-    if (fallback && fallback.length > 0) {
-      const item = fallback[0];
+      const errData = await resp.json().catch(() => ({}));
       return {
-        ...item,
-        name: item.name,
-        product_name: item.name,
-        confidence: 0.95,
+        success: false,
+        barcode: clean,
+        error: errData.error || `No verified product found matching barcode ${clean}.`,
+        retryable: true,
+      };
+    } catch (err) {
+      if (err?.name === "AbortError" || signal?.aborted) {
+        throw err;
+      }
+      return {
+        success: false,
+        barcode: clean,
+        error: "Could not connect to barcode registry.",
+        retryable: true,
       };
     }
-    return null;
   },
 };
 
 export default VisualIntelligenceService;
+

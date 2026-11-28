@@ -30,6 +30,40 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
   const [userQuery, setUserQuery] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [zeroRetention, setZeroRetention] = useState(true);
+  const [barcodeInputVisible, setBarcodeInputVisible] = useState(false);
+  const [barcodeText, setBarcodeText] = useState("");
+
+  // Submit direct barcode input with GTIN checksum validation
+  const handleBarcodeSubmit = (customCode) => {
+    const code = (customCode || barcodeText).trim();
+    if (!code) {
+      Alert.alert("Barcode Required", "Please enter a barcode number.");
+      return;
+    }
+    if (!VisualIntelligenceService.validateGTIN(code)) {
+      Alert.alert(
+        "Invalid Barcode Checksum",
+        "The entered barcode is not a valid GS1 GTIN format. Please enter an 8, 12, 13, or 14-digit code with a valid check digit.",
+      );
+      return;
+    }
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const query = VisualIntelligenceService.buildVisualResearchQuery({
+      mode: VISUAL_MODES.BARCODE_LOOKUP,
+      barcode: code,
+    });
+    handleResetModal();
+    onClose();
+    if (onSelectVisualTask) {
+      onSelectVisualTask({
+        mode: VISUAL_MODES.BARCODE_LOOKUP,
+        barcode: code,
+        query,
+        title: `Barcode ${code}`,
+      });
+    }
+  };
 
   // Capture photo with physical camera
   const handleCaptureCamera = async (cap) => {
@@ -167,6 +201,8 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
     setCapturedImage(null);
     setUserQuery("");
     setIsAnalyzing(false);
+    setBarcodeInputVisible(false);
+    setBarcodeText("");
   };
 
   return (
@@ -344,23 +380,44 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
                     onPress={() => handleCaptureCamera(cap)}
                   >
                     <Ionicons name="camera" size={14} color="#FFFFFF" />
-                    <Text style={styles.actionBtnText}>Camera</Text>
+                    <Text style={styles.actionBtnText}>
+                      {cap.id === VISUAL_MODES.BARCODE_LOOKUP ? "Scan" : "Camera"}
+                    </Text>
                   </TouchableOpacity>
 
-                  <TouchableOpacity
-                    style={[
-                      styles.galleryActionBtn,
-                      {
-                        borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)",
-                        backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "#F8FAFC",
-                      },
-                    ]}
-                    activeOpacity={0.8}
-                    onPress={() => handlePickGallery(cap)}
-                  >
-                    <Ionicons name="images-outline" size={14} color={themeColors.ink} />
-                    <Text style={[styles.galleryBtnText, { color: themeColors.ink }]}>Upload</Text>
-                  </TouchableOpacity>
+                  {cap.id === VISUAL_MODES.BARCODE_LOOKUP ? (
+                    <TouchableOpacity
+                      style={[
+                        styles.galleryActionBtn,
+                        {
+                          borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)",
+                          backgroundColor: barcodeInputVisible
+                            ? `${cap.badgeColor}22`
+                            : isDark ? "rgba(255,255,255,0.04)" : "#F8FAFC",
+                        },
+                      ]}
+                      activeOpacity={0.8}
+                      onPress={() => setBarcodeInputVisible((prev) => !prev)}
+                    >
+                      <Ionicons name="barcode-outline" size={14} color={themeColors.ink} />
+                      <Text style={[styles.galleryBtnText, { color: themeColors.ink }]}>Enter Code</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      style={[
+                        styles.galleryActionBtn,
+                        {
+                          borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)",
+                          backgroundColor: isDark ? "rgba(255,255,255,0.04)" : "#F8FAFC",
+                        },
+                      ]}
+                      activeOpacity={0.8}
+                      onPress={() => handlePickGallery(cap)}
+                    >
+                      <Ionicons name="images-outline" size={14} color={themeColors.ink} />
+                      <Text style={[styles.galleryBtnText, { color: themeColors.ink }]}>Upload</Text>
+                    </TouchableOpacity>
+                  )}
 
                   <TouchableOpacity
                     style={[
@@ -378,6 +435,55 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
                     </Text>
                   </TouchableOpacity>
                 </View>
+
+                {/* Inline Barcode Direct Input Row */}
+                {cap.id === VISUAL_MODES.BARCODE_LOOKUP && barcodeInputVisible ? (
+                  <View
+                    style={{
+                      marginTop: 10,
+                      padding: 10,
+                      borderRadius: 8,
+                      backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "#F1F5F9",
+                    }}
+                  >
+                    <Text style={[FONTS.monoBold, { fontSize: 11, color: themeColors.inkSoft, marginBottom: 6 }]}>
+                      ENTER GS1 GTIN / EAN / UPC BARCODE:
+                    </Text>
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      <TextInput
+                        style={{
+                          flex: 1,
+                          height: 38,
+                          borderRadius: 6,
+                          borderWidth: 1,
+                          borderColor: themeColors.line,
+                          paddingHorizontal: 10,
+                          color: themeColors.ink,
+                          backgroundColor: themeColors.paper,
+                        }}
+                        placeholder="e.g. 8901030381027"
+                        placeholderTextColor={themeColors.inkFaint}
+                        keyboardType="numeric"
+                        value={barcodeText}
+                        onChangeText={setBarcodeText}
+                        onSubmitEditing={() => handleBarcodeSubmit()}
+                        returnKeyType="done"
+                      />
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: cap.badgeColor,
+                          paddingHorizontal: 14,
+                          borderRadius: 6,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                        onPress={() => handleBarcodeSubmit()}
+                      >
+                        <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: "#FFFFFF" }]}>Verify</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : null}
               </View>
             );
           })}

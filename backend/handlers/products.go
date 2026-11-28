@@ -469,14 +469,8 @@ Output JSON format:
 	return validProds, nil
 }
 
-// DiscoverProducts finds verified products dynamically by query, category, budget, and specs.
-// POST /ai/products/discover
-func DiscoverProducts(c echo.Context) error {
-	var req models.ProductDiscoveryRequest
-	if err := c.Bind(&req); err != nil {
-		req = models.ProductDiscoveryRequest{}
-	}
-
+// discoverLocalOrWeb gathers product intelligence candidates across PostgreSQL cache, seed repository, and live web search.
+func discoverLocalOrWeb(ctx context.Context, req models.ProductDiscoveryRequest) ([]models.ProductIntelligenceRecord, error) {
 	queryLower := strings.ToLower(strings.TrimSpace(req.Query))
 	catLower := strings.ToLower(strings.TrimSpace(req.Category))
 	brandLower := strings.ToLower(strings.TrimSpace(req.Brand))
@@ -487,7 +481,7 @@ func DiscoverProducts(c echo.Context) error {
 
 	if database.GormDB != nil {
 		var sqlRecords []models.ProductRecordSQL
-		dbQuery := database.GormDB.Limit(40)
+		dbQuery := database.GormDB.WithContext(ctx).Limit(40)
 		if catLower != "" && catLower != "all" {
 			dbQuery = dbQuery.Where("LOWER(category) = ?", catLower)
 		}
@@ -593,14 +587,25 @@ func DiscoverProducts(c echo.Context) error {
 
 	// 2. If no local products match or query requires external search, perform live web retrieval
 	if len(matched) == 0 && (queryLower != "" || req.BudgetMax > 0 || brandLower != "") {
-		liveProducts, err := discoverProductsFromWeb(c.Request().Context(), req)
+		liveProducts, err := discoverProductsFromWeb(ctx, req)
 		if err == nil && len(liveProducts) > 0 {
 			matched = liveProducts
 		}
 	}
 
-	// 3. Return honest empty-result state if no products strictly meet budget and category constraints
-	if len(matched) == 0 {
+	return matched, nil
+}
+
+// DiscoverProducts finds verified products dynamically by query, category, budget, and specs.
+// POST /ai/products/discover
+func DiscoverProducts(c echo.Context) error {
+	var req models.ProductDiscoveryRequest
+	if err := c.Bind(&req); err != nil {
+		req = models.ProductDiscoveryRequest{}
+	}
+
+	matched, err := discoverLocalOrWeb(c.Request().Context(), req)
+	if err != nil || len(matched) == 0 {
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"query":        req.Query,
 			"category":     req.Category,

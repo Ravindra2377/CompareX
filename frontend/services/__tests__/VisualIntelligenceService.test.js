@@ -42,11 +42,11 @@ describe("VisualIntelligenceService", () => {
   it("builds a structured prompt for barcode lookup", () => {
     const query = VisualIntelligenceService.buildVisualResearchQuery({
       mode: VISUAL_MODES.BARCODE_LOOKUP,
-      barcode: "8901030381023",
+      barcode: "8901030381027",
     });
 
     expect(query).toContain("Look up this barcode");
-    expect(query).toContain("8901030381023");
+    expect(query).toContain("8901030381027");
   });
 
   it("analyzeImage calls backend vision endpoint and returns structured response", async () => {
@@ -89,7 +89,7 @@ describe("VisualIntelligenceService", () => {
       ok: true,
       json: async () => ({
         success: true,
-        barcode: "8901030381023",
+        barcode: "8901030381027",
         product_name: "Amul Taaza Homogenised Toned Milk 1L",
         brand: "Amul",
         category: "Dairy & Eggs",
@@ -97,28 +97,45 @@ describe("VisualIntelligenceService", () => {
       }),
     });
 
-    const result = await VisualIntelligenceService.lookupBarcode("8901030381023");
+    const result = await VisualIntelligenceService.lookupBarcode("8901030381027");
 
     expect(global.fetch).toHaveBeenCalledWith(
       expect.stringContaining("/ai/visual/barcode"),
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ barcode: "8901030381023" }),
+        body: JSON.stringify({ barcode: "8901030381027" }),
       })
     );
     expect(result.product_name).toContain("Amul Taaza");
     expect(result.confidence).toBe(0.98);
   });
 
-  it("handles offline fallback when backend vision service errors", async () => {
+  it("returns an honest error response without fabricated fallbacks when backend vision service fails", async () => {
     global.fetch = jest.fn().mockRejectedValueOnce(new Error("Network failed"));
 
-    const fallbackResult = await VisualIntelligenceService.analyzeImage({
+    const errorResult = await VisualIntelligenceService.analyzeImage({
       mode: VISUAL_MODES.PRODUCT_SEARCH,
     });
 
-    expect(fallbackResult).toBeDefined();
-    expect(fallbackResult.confidence).toBeGreaterThan(0.8);
-    expect(fallbackResult.uncertainty_notice).toBeDefined();
+    expect(errorResult).toBeDefined();
+    expect(errorResult.success).toBe(false);
+    expect(errorResult.retryable).toBe(true);
+    expect(errorResult.error).toContain("Unable to reach visual intelligence service");
+    expect(errorResult.identified_product).toBeUndefined();
+  });
+
+  it("validates GS1 GTIN Modulo-10 checksums accurately", () => {
+    // Valid GTIN-13
+    expect(VisualIntelligenceService.validateGTIN("8901030381027")).toBe(true);
+    // Valid UPC-A (12 digits)
+    expect(VisualIntelligenceService.validateGTIN("012345678905")).toBe(true);
+    // Invalid checksum digit
+    expect(VisualIntelligenceService.validateGTIN("8901030381024")).toBe(false);
+    // Invalid length (not 8, 12, 13, 14)
+    expect(VisualIntelligenceService.validateGTIN("12345")).toBe(false);
+    // Non-numeric
+    expect(VisualIntelligenceService.validateGTIN("890103038102A")).toBe(false);
+    // Empty string
+    expect(VisualIntelligenceService.validateGTIN("")).toBe(false);
   });
 });
