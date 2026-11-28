@@ -26,6 +26,7 @@ import LiquidGlass from "../components/LiquidGlass";
 import BrandHeader from "../components/BrandHeader";
 import { Ionicons } from "../components/Icon";
 import LocationPickerModal from "../components/LocationPickerModal";
+import VisualShoppingModal from "../components/VisualShoppingModal";
 import { AuthContext } from "../context/AuthContext";
 import { WishlistContext } from "../context/WishlistContext";
 import { useTheme } from "../context/ThemeContext";
@@ -92,6 +93,7 @@ const HomeScreen = ({ navigation }) => {
   const [thinking, setThinking] = useState(false);
   const [recentSearches, setRecentSearches] = useState([]);
   const [locationModalVisible, setLocationModalVisible] = useState(false);
+  const [visualModalVisible, setVisualModalVisible] = useState(false);
   const [currentCity, setCurrentCity] = useState("");
   const [currentPincode, setCurrentPincode] = useState("");
   const historyRef = useRef([]);
@@ -199,6 +201,19 @@ const HomeScreen = ({ navigation }) => {
     });
   };
 
+  const handleSelectVisualTask = (task) => {
+    navigation.navigate("AIResearch", {
+      initialQuery: task.query,
+      mode: "visual",
+      visualContext: {
+        mode: task.mode,
+        imageUrl: task.imageUrl,
+        barcode: task.barcode,
+        title: task.title,
+      },
+    });
+  };
+
   const firstName =
     user?.name?.split(" ")[0] || user?.email?.split("@")[0] || "there";
   const latestSearch = recentSearches[0];
@@ -291,15 +306,15 @@ const HomeScreen = ({ navigation }) => {
               style={[
                 FONTS.editorialBold,
                 {
-                  fontSize: 26,
+                  fontSize: 28,
                   color: themeColors.ink,
                   marginTop: 4,
-                  marginBottom: 14,
-                  lineHeight: 32,
+                  marginBottom: 6,
+                  lineHeight: 34,
                 },
               ]}
             >
-              What are you curious about?
+              Curiosity starts here.
             </Text>
             <Text
               style={[
@@ -308,11 +323,10 @@ const HomeScreen = ({ navigation }) => {
                   fontSize: 14,
                   color: themeColors.inkSoft,
                   marginBottom: 16,
-                  marginTop: -6,
                 },
               ]}
             >
-              Ask anything... Research, compare products, discover, analyse.
+              Ask, research or compare anything...
             </Text>
 
             <Animated.View
@@ -354,7 +368,7 @@ const HomeScreen = ({ navigation }) => {
                 />
                 <TextInput
                   style={[styles.composerInput, { color: themeColors.ink }]}
-                  placeholder="Ask anything, compare products, or research..."
+                  placeholder="Ask, research or compare anything..."
                   placeholderTextColor={themeColors.inkFaint}
                   value={prompt}
                   onChangeText={setPrompt}
@@ -385,6 +399,69 @@ const HomeScreen = ({ navigation }) => {
                 </TouchableOpacity>
               </LiquidGlass>
             </Animated.View>
+
+            {/* Quick Action Chips: Research | Compare | Identify | Discover */}
+            <View style={styles.actionChipsRow}>
+              <TouchableOpacity
+                style={[
+                  styles.actionChip,
+                  { backgroundColor: `${themeColors.primary}12`, borderColor: `${themeColors.primary}30` },
+                ]}
+                activeOpacity={0.75}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  sendPrompt(prompt || undefined, "research");
+                }}
+              >
+                <Ionicons name="search-outline" size={14} color={themeColors.primary} />
+                <Text style={[styles.actionChipText, { color: themeColors.primary }]}>Research</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionChip,
+                  { backgroundColor: "rgba(16, 185, 129, 0.12)", borderColor: "rgba(16, 185, 129, 0.3)" },
+                ]}
+                activeOpacity={0.75}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  navigation.navigate("Search", { initialQuery: prompt.trim() || undefined });
+                }}
+              >
+                <Ionicons name="git-compare-outline" size={14} color="#10B981" />
+                <Text style={[styles.actionChipText, { color: "#10B981" }]}>Compare</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionChip,
+                  { backgroundColor: "rgba(139, 92, 246, 0.12)", borderColor: "rgba(139, 92, 246, 0.3)" },
+                ]}
+                activeOpacity={0.75}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  setVisualModalVisible(true);
+                }}
+              >
+                <Ionicons name="scan-outline" size={14} color="#8B5CF6" />
+                <Text style={[styles.actionChipText, { color: "#8B5CF6" }]}>Identify</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionChip,
+                  { backgroundColor: "rgba(245, 158, 11, 0.12)", borderColor: "rgba(245, 158, 11, 0.3)" },
+                ]}
+                activeOpacity={0.75}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  navigation.navigate("Discover");
+                }}
+              >
+                <Ionicons name="compass-outline" size={14} color="#F59E0B" />
+                <Text style={[styles.actionChipText, { color: "#F59E0B" }]}>Discover</Text>
+              </TouchableOpacity>
+            </View>
 
             {/* Inspiration Research & Comparison Cards */}
             <View style={{ marginTop: 18, marginBottom: 8 }}>
@@ -824,6 +901,12 @@ const HomeScreen = ({ navigation }) => {
           setCurrentPincode(pincode);
         }}
       />
+
+      <VisualShoppingModal
+        visible={visualModalVisible}
+        onClose={() => setVisualModalVisible(false)}
+        onSelectVisualTask={handleSelectVisualTask}
+      />
     </SafeAreaView>
   );
 };
@@ -877,6 +960,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  actionChipsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 12,
+    gap: 8,
+  },
+  actionChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  actionChipText: {
+    ...FONTS.uiBodyBold,
+    fontSize: 11.5,
   },
   sectionLabel: {
     ...FONTS.uiBodyBold,

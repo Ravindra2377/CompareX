@@ -25,6 +25,7 @@ import LocationService from "../services/LocationService";
 import ConversationService from "../services/ConversationService";
 import BrandHeader from "../components/BrandHeader";
 import MarkdownRenderer from "../components/MarkdownRenderer";
+import VisualShoppingModal from "../components/VisualShoppingModal";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
@@ -64,6 +65,9 @@ const AIResearchScreen = ({ navigation, route }) => {
   // Conversation history modal state
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [historyConversations, setHistoryConversations] = useState([]);
+
+  // Visual shopping modal state
+  const [visualModalVisible, setVisualModalVisible] = useState(false);
 
   // Feedback and interaction state
   const [feedbackMap, setFeedbackMap] = useState({}); // { [msgId]: 'up' | 'down' }
@@ -1002,7 +1006,7 @@ const AIResearchScreen = ({ navigation, route }) => {
             <Ionicons name="search" size={18} color={themeColors.inkFaint} style={{ marginLeft: 12 }} />
             <TextInput
               style={[styles.textInput, { color: themeColors.ink }]}
-              placeholder="Ask a follow-up or research anything..."
+              placeholder="Ask, research or compare anything..."
               placeholderTextColor={themeColors.inkFaint}
               value={query}
               onChangeText={setQuery}
@@ -1010,6 +1014,16 @@ const AIResearchScreen = ({ navigation, route }) => {
               returnKeyType="send"
               editable={!loading}
             />
+            <TouchableOpacity
+              style={{ paddingHorizontal: 6 }}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setVisualModalVisible(true);
+              }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="camera-outline" size={20} color={themeColors.primary} />
+            </TouchableOpacity>
             {query.trim().length > 0 && (
               <TouchableOpacity
                 style={styles.clearBtn}
@@ -1134,6 +1148,13 @@ const AIResearchScreen = ({ navigation, route }) => {
           />
         </SafeAreaView>
       </Modal>
+
+      {/* ── Visual Shopping Intelligence Modal ── */}
+      <VisualShoppingModal
+        visible={visualModalVisible}
+        onClose={() => setVisualModalVisible(false)}
+        onSelectVisualTask={(task) => handleSend(task.query)}
+      />
     </SafeAreaView>
   );
 };

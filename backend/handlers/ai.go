@@ -35,11 +35,13 @@ const (
 var aiHTTPClient = &http.Client{Timeout: 60 * time.Second}
 
 var allowedChatModels = map[string]bool{
-	"llama-3.1-8b-instant":    true,
-	"llama-3.3-70b-versatile": true,
-	"openai/gpt-oss-20b":       true,
-	"openai/gpt-oss-120b":      true,
-	"qwen/qwen3.8-27b":        true,
+	"llama-3.1-8b-instant":         true,
+	"llama-3.3-70b-versatile":      true,
+	"openai/gpt-oss-20b":            true,
+	"openai/gpt-oss-120b":           true,
+	"qwen/qwen3.8-27b":             true,
+	"llama-3.2-11b-vision-preview": true,
+	"llama-3.2-90b-vision-preview": true,
 }
 
 var citationRegex = regexp.MustCompile(`\[(\d+)\]`)
