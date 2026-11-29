@@ -12,7 +12,6 @@ if (!globalThis.expo) {
   };
 }
 
-require("react-native/jest/setup");
 require("@testing-library/jest-native/extend-expect");
 
 jest.mock("expo-font", () => ({

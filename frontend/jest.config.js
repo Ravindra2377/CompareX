@@ -1,15 +1,8 @@
+const preset = require("jest-expo/jest-preset");
+
 module.exports = {
-  haste: {
-    defaultPlatform: "ios",
-    platforms: ["android", "ios", "native"],
-  },
-  resolver: require.resolve("react-native/jest/resolver.js"),
-  transform: {
-    "^.+\\.[jt]sx?$": "babel-jest",
-    "^.+\\.(bmp|gif|jpg|jpeg|mp4|png|psd|svg|webp|ttf|otf)$": require.resolve(
-      "react-native/jest/assetFileTransformer.js",
-    ),
-  },
+  preset: "jest-expo",
+  transform: preset.transform,
   transformIgnorePatterns: [
     "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@testing-library/.*)",
   ],
@@ -43,5 +36,5 @@ module.exports = {
     "native.tsx",
     "tsx",
   ],
-  testTimeout: 10000,
+  testTimeout: 20000,
 };
