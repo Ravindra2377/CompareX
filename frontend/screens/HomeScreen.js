@@ -403,69 +403,6 @@ const HomeScreen = ({ navigation }) => {
               </LiquidGlass>
             </Animated.View>
 
-            {/* Quick Action Chips: Research | Compare | Identify | Discover */}
-            <View style={styles.actionChipsRow}>
-              <TouchableOpacity
-                style={[
-                  styles.actionChip,
-                  { backgroundColor: `${themeColors.primary}12`, borderColor: `${themeColors.primary}30` },
-                ]}
-                activeOpacity={0.75}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  sendPrompt(prompt || undefined, "research");
-                }}
-              >
-                <Ionicons name="search-outline" size={14} color={themeColors.primary} />
-                <Text style={[styles.actionChipText, { color: themeColors.primary }]}>Research</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.actionChip,
-                  { backgroundColor: "rgba(16, 185, 129, 0.12)", borderColor: "rgba(16, 185, 129, 0.3)" },
-                ]}
-                activeOpacity={0.75}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  navigation.navigate("Search", { initialQuery: prompt.trim() || undefined });
-                }}
-              >
-                <Ionicons name="git-compare-outline" size={14} color="#10B981" />
-                <Text style={[styles.actionChipText, { color: "#10B981" }]}>Compare</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.actionChip,
-                  { backgroundColor: "rgba(139, 92, 246, 0.12)", borderColor: "rgba(139, 92, 246, 0.3)" },
-                ]}
-                activeOpacity={0.75}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  setVisualModalVisible(true);
-                }}
-              >
-                <Ionicons name="scan-outline" size={14} color="#8B5CF6" />
-                <Text style={[styles.actionChipText, { color: "#8B5CF6" }]}>Identify</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.actionChip,
-                  { backgroundColor: "rgba(245, 158, 11, 0.12)", borderColor: "rgba(245, 158, 11, 0.3)" },
-                ]}
-                activeOpacity={0.75}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  navigation.navigate("Discover");
-                }}
-              >
-                <Ionicons name="compass-outline" size={14} color="#F59E0B" />
-                <Text style={[styles.actionChipText, { color: "#F59E0B" }]}>Discover</Text>
-              </TouchableOpacity>
-            </View>
-
             {/* Inspiration Research & Comparison Cards */}
             <View style={{ marginTop: 18, marginBottom: 8 }}>
               <View
@@ -963,27 +900,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-  },
-  actionChipsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 12,
-    gap: 8,
-  },
-  actionChip: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
-  actionChipText: {
-    ...FONTS.uiBodyBold,
-    fontSize: 11.5,
   },
   sectionLabel: {
     ...FONTS.uiBodyBold,
