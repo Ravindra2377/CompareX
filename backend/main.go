@@ -186,6 +186,12 @@ func main() {
 	e.POST("/ai/visual/analyze", handlers.AnalyzeVisualProduct, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("12M"))
 	e.POST("/ai/visual/barcode", handlers.LookupBarcode, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("64K"))
 
+	// V9 Intelligent Discover Engine
+	e.GET("/ai/discover/feed", handlers.GetDiscoverFeed, handlers.OptionalAuth, aiLimiter)
+	e.GET("/ai/discover/article/:id", handlers.GetDiscoverArticle, handlers.OptionalAuth, aiLimiter)
+	e.POST("/ai/discover/article/:id/bookmark", handlers.ToggleArticleBookmark, handlers.OptionalAuth, aiLimiter)
+	e.GET("/ai/discover/bookmarks", handlers.GetUserArticleBookmarks, handlers.OptionalAuth, aiLimiter)
+
 	// Start server
 	port := os.Getenv("PORT")
 	if port == "" {

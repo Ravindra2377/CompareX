@@ -11,6 +11,8 @@ import RegisterScreen from "../RegisterScreen";
 import ProfileScreen from "../ProfileScreen";
 import AccountsScreen from "../AccountsScreen";
 import ProductDetailScreen from "../ProductDetailScreen";
+import DiscoverScreen from "../DiscoverScreen";
+import DiscoverArticleScreen from "../DiscoverArticleScreen";
 
 describe("Screen module exports", () => {
   it("all screen modules export components", () => {
@@ -21,5 +23,7 @@ describe("Screen module exports", () => {
     expect(ProfileScreen).toBeDefined();
     expect(AccountsScreen).toBeDefined();
     expect(ProductDetailScreen).toBeDefined();
+    expect(DiscoverScreen).toBeDefined();
+    expect(DiscoverArticleScreen).toBeDefined();
   });
 });

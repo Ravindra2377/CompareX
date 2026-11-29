@@ -222,6 +222,49 @@ const FALLBACK_PRODUCTS = [
     verified_at: "2026-11-28",
   },
   {
+    id: "samsung-galaxy-s25-ultra",
+    name: "Samsung Galaxy S25 Ultra (256GB)",
+    brand: "Samsung",
+    category: "Smartphones",
+    image_url:
+      "https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?auto=format&fit=crop&w=600&q=80",
+    benchmark_price: 129999,
+    price_label: "Official Benchmark MSRP",
+    verification_status: "Verified Specifications",
+    overview:
+      "Samsung's premier titanium flagship featuring Snapdragon 8 Elite, 200MP Quad-telephoto camera, integrated S-Pen stylus, and flat anti-reflective display.",
+    specifications: [
+      { feature: "Processor", value: "Qualcomm Snapdragon 8 Elite for Galaxy (3nm)", category: "Performance" },
+      { feature: "Display", value: "6.8-inch Dynamic AMOLED 2X (1-120Hz LTPO, Gorilla Armor 2, 2600 nits)", category: "Display" },
+      { feature: "Refresh Rate", value: "120 Hz LTPO Adaptive", category: "Display" },
+      { feature: "Camera System", value: "200MP Main + 50MP 5x Periscope + 50MP Ultra Wide + 10MP 3x Telephoto", category: "Camera" },
+      { feature: "Battery Life", value: "5000 mAh (45W Fast Charging)", category: "Battery" },
+      { feature: "Stylus Support", value: "Built-in S-Pen with 2.8ms latency and Bluetooth remote actions", category: "Productivity" },
+      { feature: "OS & Support", value: "Android 15 (One UI 7) with 7 years guaranteed upgrades", category: "Software" },
+    ],
+    pros: [
+      "Unrivaled 200MP camera system with dual optical telephoto (3x & 5x)",
+      "Anti-reflective Gorilla Armor glass significantly cuts indoor & outdoor glare",
+      "Integrated S-Pen stylus for productivity, drawing, and precision signing",
+      "Titanium frame construction with high structural rigidity",
+    ],
+    cons: [
+      "Substantial benchmark price tag (₹1,29,999)",
+      "Larger 6.8-inch footprint requires two-handed usage for smaller hands",
+    ],
+    suitable_use_cases: [
+      "Power users demanding S-Pen stylus productivity and multi-window multitasking",
+      "Professional photography and long-range concert/wildlife zoom capture",
+      "Maximum longevity with 7 years guaranteed Android platform upgrades",
+    ],
+    alternatives: ["iphone-16-pro-max", "samsung-galaxy-s25"],
+    source_links: [
+      { title: "Samsung Electronics Official S25 Ultra Specifications", url: "https://samsung.com/galaxy-s25-ultra", domain: "samsung.com", verification_type: "Official OEM Spec Sheet", verified_at: "2026-11-22" },
+    ],
+    score_ratings: { performance: 9.9, camera: 9.8, display: 9.8, battery: 9.3, design: 9.5, value: 8.5 },
+    verified_at: "2026-11-28",
+  },
+  {
     id: "macbook-air-m3",
     name: "Apple MacBook Air 13-inch (M3, 16GB, 512GB)",
     brand: "Apple",
@@ -404,8 +447,14 @@ const ProductIntelligenceService = {
           // Exact model alias matching
           if ((query === "xm5" || query === "wh-1000xm5" || query === "wh1000xm5" || query === "sony xm5") && pId.includes("wh1000xm5")) {
             score += 150;
-          } else if ((query === "s25" || query === "galaxy s25" || query === "s25 ultra") && pId.includes("galaxy-s25")) {
-            score += 150;
+          } else if ((query === "s25 ultra" || query === "galaxy s25 ultra") && pId.includes("galaxy-s25-ultra")) {
+            score += 200;
+          } else if ((query === "s25" || query === "galaxy s25") && pId === "samsung-galaxy-s25") {
+            score += 180;
+          } else if (query.includes("ultra") && pId.includes("ultra")) {
+            score += 120;
+          } else if (query.includes("ultra") && !pId.includes("ultra")) {
+            score -= 100;
           } else if ((query === "m3" || query === "macbook m3" || query === "macbook air") && pId.includes("macbook-air-m3")) {
             score += 150;
           } else if ((query === "punch ev" || query === "tata punch" || query === "punch") && pId.includes("punch-ev")) {
@@ -491,11 +540,14 @@ const ProductIntelligenceService = {
       }
     } catch {}
 
-    // Offline comparison fallback
+    // Offline comparison fallback — only compare matching requested products (no arbitrary substitutions)
     const selected = FALLBACK_PRODUCTS.filter((p) =>
-      productIds.includes(p.id)
+      productIds.map((id) => String(id).toLowerCase()).includes(p.id.toLowerCase())
     );
-    const prods = selected.length >= 2 ? selected : FALLBACK_PRODUCTS.slice(0, 2);
+    if (selected.length < 2) {
+      return null;
+    }
+    const prods = selected.slice(0, 4);
 
     const attrMap = {};
     const attrOrder = [];

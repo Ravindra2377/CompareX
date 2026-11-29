@@ -79,6 +79,37 @@ describe("BudgetIntelligenceService", () => {
       expect(res.cleanQuery).toBe("headphones");
     });
 
+    it("handles crore budgets e.g. 'car under 1 crore'", () => {
+      const res = parseBudgetIntelligence("car under 1 crore");
+      expect(res.budgetMax).toBe(10000000);
+      expect(res.budgetMin).toBeNull();
+      expect(res.cleanQuery).toBe("car");
+      expect(res.detectedCategory).toBe("Automotive");
+    });
+
+    it("inherits suffix in ranges e.g. 'headphones 20–30k'", () => {
+      const res = parseBudgetIntelligence("headphones 20–30k");
+      expect(res.budgetMin).toBe(20000);
+      expect(res.budgetMax).toBe(30000);
+      expect(res.cleanQuery).toBe("headphones");
+      expect(res.detectedCategory).toBe("Headphones");
+    });
+
+    it("does not treat model numbers like 'iPhone 15 to 16' as price ranges", () => {
+      const res = parseBudgetIntelligence("iPhone 15 to 16");
+      expect(res.budgetMin).toBeNull();
+      expect(res.budgetMax).toBeNull();
+      expect(res.cleanQuery).toBe("iPhone 15 to 16");
+    });
+
+    it("treats 'around ₹30,000' as a price range window instead of strict maximum", () => {
+      const res = parseBudgetIntelligence("phone around ₹30,000");
+      expect(res.budgetMin).toBe(25500);
+      expect(res.budgetMax).toBe(34500);
+      expect(res.cleanQuery).toBe("phone");
+      expect(res.detectedCategory).toBe("Smartphones");
+    });
+
     it("handles plain queries without budget limits", () => {
       const res = parseBudgetIntelligence("Sony WH-1000XM5");
       expect(res.budgetMin).toBeNull();

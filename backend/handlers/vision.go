@@ -250,10 +250,10 @@ func callVisionModel(ctx context.Context, apiKey, imageURI, mode, userQuery stri
 	// Configure vision model with environment variable override
 	visionModel := os.Getenv("GROQ_VISION_MODEL")
 	if visionModel == "" {
-		visionModel = "llama-3.2-11b-vision-preview"
+		visionModel = "qwen/qwen3.8-27b"
 	}
-	if visionModel != "llama-3.2-11b-vision-preview" && visionModel != "llama-3.2-90b-vision-preview" {
-		visionModel = "llama-3.2-11b-vision-preview"
+	if visionModel != "qwen/qwen3.8-27b" && visionModel != "meta-llama/llama-4-scout-preview" {
+		visionModel = "qwen/qwen3.8-27b"
 	}
 
 	systemPrompt := `You are CompareZ Visual Shopping Intelligence engine.
@@ -451,16 +451,34 @@ func LookupBarcode(c echo.Context) error {
 		})
 	}
 
-	// 1. First check local catalog / PostgreSQL cache
-	products, err := discoverLocalOrWeb(c.Request().Context(), models.ProductDiscoveryRequest{
-		Query: code,
-	})
-	if err == nil && len(products) > 0 {
+	// 1. Check verified local catalog for exact barcode match
+	var localMatches []models.ProductIntelligenceRecord
+	productsMu.RLock()
+	for _, prod := range verifiedProductIntelligence {
+		if strings.Contains(strings.ToLower(prod.ID), code) {
+			localMatches = append(localMatches, prod)
+			break
+		}
+		for _, spec := range prod.Specifications {
+			if strings.EqualFold(spec.Feature, "Barcode") || strings.EqualFold(spec.Feature, "GTIN") || strings.EqualFold(spec.Feature, "EAN") {
+				if strings.TrimSpace(spec.Value) == code {
+					localMatches = append(localMatches, prod)
+					break
+				}
+			}
+		}
+		if len(localMatches) > 0 {
+			break
+		}
+	}
+	productsMu.RUnlock()
+
+	if len(localMatches) > 0 {
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"success":           true,
 			"barcode":           code,
 			"source":            "Verified Product Registry",
-			"verified_products": products,
+			"verified_products": localMatches,
 		})
 	}
 

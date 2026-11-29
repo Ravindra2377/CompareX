@@ -1,0 +1,45 @@
+package models
+
+// ArticleSection represents a structured paragraph/subheading in a Discover article.
+type ArticleSection struct {
+	Heading     string `json:"heading"`
+	Content     string `json:"content"`
+	KeyTakeaway string `json:"key_takeaway,omitempty"`
+}
+
+// DiscoverArticle models an editorial intelligence guide, daily comparison, or consumer awareness piece.
+type DiscoverArticle struct {
+	ID                   string                     `json:"id"`
+	Category             string                     `json:"category"` // tech | lifestyle | auto | trending | for_you
+	Type                 string                     `json:"type"`     // editorial | comparison_of_the_day | buying_guide | awareness
+	Tag                  string                     `json:"tag"`      // TODAY'S INTELLIGENCE | COMPARISON OF THE DAY | BUYING INTELLIGENCE
+	Title                string                     `json:"title"`
+	Subtitle             string                     `json:"subtitle"`
+	HeroImage            string                     `json:"hero_image"`
+	SourceDomain         string                     `json:"source_domain"`
+	SourceURL            string                     `json:"source_url"`
+	EstimatedReadTime    string                     `json:"estimated_read_time"`
+	Highlights           []string                   `json:"highlights,omitempty"`
+	Sections             []ArticleSection           `json:"sections,omitempty"`
+	ComparisonProductIDs []string                   `json:"comparison_product_ids,omitempty"`
+	ComparisonLeftName   string                     `json:"comparison_left_name,omitempty"`
+	ComparisonLeftImage  string                     `json:"comparison_left_image,omitempty"`
+	ComparisonRightName  string                     `json:"comparison_right_name,omitempty"`
+	ComparisonRightImage string                     `json:"comparison_right_image,omitempty"`
+	AIResearchPrompt     string                     `json:"ai_research_prompt"`
+	PublishedAt          string                     `json:"published_at"`
+	BookmarksCount       int                        `json:"bookmarks_count"`
+	IsBookmarked         bool                       `json:"is_bookmarked"`
+}
+
+// DiscoverFeedResponse encapsulates the structured Discover experience for a given tab.
+type DiscoverFeedResponse struct {
+	Category           string            `json:"category"`
+	TodayIntelligence  *DiscoverArticle  `json:"today_intelligence,omitempty"`
+	ComparisonOfTheDay *DiscoverArticle  `json:"comparison_of_the_day,omitempty"`
+	BuyingGuides       []DiscoverArticle `json:"buying_guides"`
+	TrendingTopics     []DiscoverArticle `json:"trending_topics"`
+	ConsumerAwareness  []DiscoverArticle `json:"consumer_awareness"`
+	GeneratedAt        string            `json:"generated_at"`
+	Cached             bool              `json:"cached"`
+}

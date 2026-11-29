@@ -20,16 +20,18 @@ import * as Haptics from "expo-haptics";
 
 import ConversationService from "../services/ConversationService";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
+import DiscoverService from "../services/DiscoverService";
 
 const LibraryScreen = ({ navigation }) => {
   const { themeColors, isDark } = useTheme();
   const { wishlist, toggleWishlist } = useContext(WishlistContext);
 
-  const [activeTab, setActiveTab] = useState("answers"); // "answers" | "products" | "history"
+  const [activeTab, setActiveTab] = useState("answers"); // "answers" | "products" | "articles" | "history"
   const [conversations, setConversations] = useState([]);
   const [savedAnswers, setSavedAnswers] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
   const [savedProducts, setSavedProducts] = useState([]);
+  const [savedArticles, setSavedArticles] = useState([]);
 
   useEffect(() => {
     loadLibraryData();
@@ -52,7 +54,23 @@ const LibraryScreen = ({ navigation }) => {
 
       const prods = await ProductIntelligenceService.getSavedProducts();
       setSavedProducts(prods || []);
+
+      const bookmarkIds = await DiscoverService.getBookmarks();
+      if (bookmarkIds && bookmarkIds.length > 0) {
+        const articlePromises = bookmarkIds.map((id) => DiscoverService.getArticle(id));
+        const resolved = await Promise.all(articlePromises);
+        setSavedArticles(resolved.filter(Boolean));
+      } else {
+        setSavedArticles([]);
+      }
     } catch {}
+  };
+
+  const deleteSavedArticle = async (id) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const updated = savedArticles.filter((item) => item.id !== id);
+    setSavedArticles(updated);
+    await DiscoverService.toggleBookmark(id);
   };
 
   const deleteConversation = async (id) => {
@@ -282,8 +300,9 @@ const LibraryScreen = ({ navigation }) => {
       {/* ── Tabs Segmented Bar ── */}
       <View style={[styles.tabsBar, { borderBottomColor: themeColors.line }]}>
         {[
-          { id: "answers", label: `Chats & Notes (${conversations.length + savedAnswers.length})`, icon: "chatbubbles-outline" },
+          { id: "answers", label: `Chats (${conversations.length + savedAnswers.length})`, icon: "chatbubbles-outline" },
           { id: "products", label: `Wishlist (${wishlist.length})`, icon: "heart-outline" },
+          { id: "articles", label: `Articles (${savedArticles.length})`, icon: "newspaper-outline" },
           { id: "history", label: `History (${searchHistory.length})`, icon: "time-outline" },
         ].map((tab) => {
           const isActive = activeTab === tab.id;
@@ -377,6 +396,68 @@ const LibraryScreen = ({ navigation }) => {
               >
                 <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
                   Browse Products
+                </Text>
+              </TouchableOpacity>
+            </View>
+          }
+        />
+      )}
+
+      {activeTab === "articles" && (
+        <FlatList
+          data={savedArticles}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => (
+            <View style={[styles.card, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
+              <View style={styles.cardHeader}>
+                <View style={[styles.cardTag, { backgroundColor: "rgba(139, 92, 246, 0.15)" }]}>
+                  <Ionicons name="sparkles" size={11} color="#8B5CF6" />
+                  <Text style={[FONTS.monoBold, { fontSize: 10, color: "#8B5CF6", marginLeft: 4 }]}>
+                    {item.tag || "DISCOVER ARTICLE"}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.iconBtn}
+                  onPress={() => deleteSavedArticle(item.id)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="trash-outline" size={16} color={themeColors.inkFaint} />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => navigation.navigate("DiscoverArticle", { article: item, articleId: item.id })}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 16, color: themeColors.ink, marginTop: 8 }]}>
+                  {item.title}
+                </Text>
+                {item.subtitle ? (
+                  <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, marginTop: 4, lineHeight: 18 }]} numberOfLines={2}>
+                    {item.subtitle}
+                  </Text>
+                ) : null}
+              </TouchableOpacity>
+            </View>
+          )}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={styles.emptyWrap}>
+              <View style={[styles.emptyIconCircle, { backgroundColor: "rgba(139, 92, 246, 0.15)" }]}>
+                <Ionicons name="newspaper-outline" size={30} color="#8B5CF6" />
+              </View>
+              <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 12 }]}>
+                No saved articles
+              </Text>
+              <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
+                Bookmark guides and consumer intelligence articles from Discover to read them anytime.
+              </Text>
+              <TouchableOpacity
+                style={[styles.primaryActionBtn, { backgroundColor: "#8B5CF6" }]}
+                onPress={() => navigation.navigate("Discover")}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
+                  Open Discover
                 </Text>
               </TouchableOpacity>
             </View>

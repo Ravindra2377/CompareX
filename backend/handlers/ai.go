@@ -35,13 +35,10 @@ const (
 var aiHTTPClient = &http.Client{Timeout: 60 * time.Second}
 
 var allowedChatModels = map[string]bool{
-	"llama-3.1-8b-instant":         true,
-	"llama-3.3-70b-versatile":      true,
-	"openai/gpt-oss-20b":            true,
-	"openai/gpt-oss-120b":           true,
-	"qwen/qwen3.8-27b":             true,
-	"llama-3.2-11b-vision-preview": true,
-	"llama-3.2-90b-vision-preview": true,
+	"llama-3.1-8b-instant":            true,
+	"llama-3.3-70b-versatile":         true,
+	"qwen/qwen3.8-27b":                true,
+	"meta-llama/llama-4-scout-preview": true,
 }
 
 func getGroqChatModel() string {

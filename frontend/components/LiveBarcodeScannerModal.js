@@ -33,12 +33,20 @@ export default function LiveBarcodeScannerModal({ visible, onClose, onBarcodeSca
 
   const laserAnim = useRef(new Animated.Value(0)).current;
 
+  // Reset scan state whenever modal becomes visible
+  useEffect(() => {
+    if (visible) {
+      setScanned(false);
+      setScanNotice("");
+      setManualCode("");
+      setManualInputOpen(false);
+    }
+  }, [visible]);
+
   // Animate scanning laser bar
   useEffect(() => {
     let animation;
     if (visible && !scanned) {
-      setScanned(false);
-      setScanNotice("");
       laserAnim.setValue(0);
       animation = Animated.loop(
         Animated.sequence([

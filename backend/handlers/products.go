@@ -264,6 +264,54 @@ var (
 			},
 			VerifiedAt: "2026-11-28",
 		},
+		{
+			ID:                 "samsung-galaxy-s25-ultra",
+			Name:               "Samsung Galaxy S25 Ultra (256GB)",
+			Brand:              "Samsung",
+			Category:           "Smartphones",
+			ImageURL:           "https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?auto=format&fit=crop&w=600&q=80",
+			BenchmarkPrice:     129999,
+			PriceLabel:         "Official Benchmark MSRP",
+			VerificationStatus: "Verified Specifications",
+			Overview:           "Samsung's premier titanium flagship featuring Snapdragon 8 Elite, 200MP Quad-telephoto camera, integrated S-Pen stylus, and flat anti-reflective display.",
+			Specifications: []models.SpecificationItem{
+				{Feature: "Processor", Value: "Qualcomm Snapdragon 8 Elite for Galaxy (3nm)", Category: "Performance", EvidenceURL: "https://samsung.com/galaxy-s25-ultra", SourceTitle: "Samsung Official Specs"},
+				{Feature: "Display", Value: "6.8-inch Dynamic AMOLED 2X (1-120Hz LTPO, Gorilla Armor 2, 2600 nits)", Category: "Display", EvidenceURL: "https://samsung.com/galaxy-s25-ultra", SourceTitle: "Samsung Official Specs"},
+				{Feature: "Refresh Rate", Value: "120 Hz LTPO Adaptive", Category: "Display", EvidenceURL: "https://samsung.com/galaxy-s25-ultra", SourceTitle: "Samsung Official Specs"},
+				{Feature: "Camera System", Value: "200MP Main + 50MP 5x Periscope + 50MP Ultra Wide + 10MP 3x Telephoto", Category: "Camera", EvidenceURL: "https://samsung.com/galaxy-s25-ultra", SourceTitle: "Samsung Official Specs"},
+				{Feature: "Battery Life", Value: "5000 mAh (45W Fast Charging)", Category: "Battery", EvidenceURL: "https://samsung.com/galaxy-s25-ultra", SourceTitle: "Samsung Official Specs"},
+				{Feature: "Stylus Support", Value: "Built-in S-Pen with 2.8ms latency and Bluetooth remote actions", Category: "Productivity", EvidenceURL: "https://samsung.com/galaxy-s25-ultra", SourceTitle: "Samsung Official Specs"},
+				{Feature: "OS & Support", Value: "Android 15 (One UI 7) with 7 years guaranteed upgrades", Category: "Software", EvidenceURL: "https://samsung.com/galaxy-s25-ultra", SourceTitle: "Samsung Official Specs"},
+			},
+			Pros: []string{
+				"Unrivaled 200MP camera system with dual optical telephoto (3x & 5x)",
+				"Anti-reflective Gorilla Armor glass significantly cuts indoor & outdoor glare",
+				"Integrated S-Pen stylus for productivity, drawing, and precision signing",
+				"Titanium frame construction with high structural rigidity",
+			},
+			Cons: []string{
+				"Substantial benchmark price tag (₹1,29,999)",
+				"Larger 6.8-inch footprint requires two-handed usage for smaller hands",
+			},
+			SuitableUseCases: []string{
+				"Power users demanding S-Pen stylus productivity and multi-window multitasking",
+				"Professional photography and long-range concert/wildlife zoom capture",
+				"Maximum longevity with 7 years guaranteed Android platform upgrades",
+			},
+			Alternatives: []string{"iphone-16-pro-max", "samsung-galaxy-s25", "google-pixel-9-pro-xl"},
+			SourceLinks: []models.SourceReference{
+				{Title: "Samsung Electronics Official S25 Ultra Specifications", URL: "https://samsung.com/galaxy-s25-ultra", Domain: "samsung.com", VerificationType: "Official OEM Spec Sheet", VerifiedAt: "2026-11-22"},
+			},
+			ScoreRatings: map[string]float64{
+				"performance": 9.9,
+				"camera":      9.8,
+				"display":     9.8,
+				"battery":     9.3,
+				"design":      9.5,
+				"value":       8.5,
+			},
+			VerifiedAt: "2026-11-28",
+		},
 	}
 )
 
@@ -542,12 +590,18 @@ func discoverLocalOrWeb(ctx context.Context, req models.ProductDiscoveryRequest)
 		prodNameLower := strings.ToLower(prod.Name)
 		prodIDLower := strings.ToLower(prod.ID)
 
-		if queryLower != "" {
-			// Exact model alias matching for consumer convenience
+			// Exact model alias and variant matching for consumer convenience
 			if (queryLower == "xm5" || queryLower == "wh-1000xm5" || queryLower == "wh1000xm5" || queryLower == "sony xm5") && strings.Contains(prodIDLower, "wh1000xm5") {
 				score += 150
-			} else if (queryLower == "s25" || queryLower == "galaxy s25" || queryLower == "s25 ultra") && strings.Contains(prodIDLower, "galaxy-s25") {
-				score += 150
+			} else if (queryLower == "s25 ultra" || queryLower == "galaxy s25 ultra") && strings.Contains(prodIDLower, "galaxy-s25-ultra") {
+				score += 200
+			} else if (queryLower == "s25" || queryLower == "galaxy s25") && prodIDLower == "samsung-galaxy-s25" {
+				score += 180
+			} else if strings.Contains(queryLower, "ultra") && strings.Contains(prodIDLower, "ultra") {
+				score += 120
+			} else if strings.Contains(queryLower, "ultra") && !strings.Contains(prodIDLower, "ultra") {
+				// Strongly penalize non-ultra models when user specifically requested ultra
+				score -= 100
 			} else if (queryLower == "m3" || queryLower == "macbook m3" || queryLower == "macbook air") && strings.Contains(prodIDLower, "macbook-air-m3") {
 				score += 150
 			} else if (queryLower == "punch ev" || queryLower == "tata punch" || queryLower == "punch") && strings.Contains(prodIDLower, "punch-ev") {
@@ -740,18 +794,10 @@ func CompareProductsMatrix(c echo.Context) error {
 	}
 
 	if len(selectedProds) < 2 {
-		for _, p := range verifiedProductIntelligence {
-			if len(selectedProds) >= 4 {
-				break
-			}
-			if !idMap[strings.ToLower(p.ID)] {
-				selectedProds = append(selectedProds, p)
-				idMap[strings.ToLower(p.ID)] = true
-				if len(selectedProds) >= 2 {
-					break
-				}
-			}
-		}
+		return c.JSON(http.StatusBadRequest, map[string]interface{}{
+			"error":       "At least 2 valid product IDs are required for comparison. Could not find all requested product models.",
+			"found_count": len(selectedProds),
+		})
 	}
 
 	if len(selectedProds) > 4 {

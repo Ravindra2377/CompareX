@@ -29,6 +29,7 @@ import RegisterScreen from "./screens/RegisterScreen";
 // Main Screens
 import HomeScreen from "./screens/HomeScreen";
 import DiscoverScreen from "./screens/DiscoverScreen";
+import DiscoverArticleScreen from "./screens/DiscoverArticleScreen";
 import AIResearchScreen from "./screens/AIResearchScreen";
 import LibraryScreen from "./screens/LibraryScreen";
 import SearchScreen from "./screens/SearchScreen";
@@ -171,6 +172,11 @@ const AppNav = () => {
               <Stack.Screen
                 name="Discover"
                 component={DiscoverScreen}
+                options={{ animation: "slide_from_right" }}
+              />
+              <Stack.Screen
+                name="DiscoverArticle"
+                component={DiscoverArticleScreen}
                 options={{ animation: "slide_from_right" }}
               />
               <Stack.Screen
