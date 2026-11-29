@@ -35,10 +35,8 @@ const (
 var aiHTTPClient = &http.Client{Timeout: 60 * time.Second}
 
 var allowedChatModels = map[string]bool{
-	"llama-3.1-8b-instant":            true,
-	"llama-3.3-70b-versatile":         true,
-	"qwen/qwen3.8-27b":                true,
-	"meta-llama/llama-4-scout-preview": true,
+	"qwen/qwen3.8-27b":   true,
+	"openai/gpt-oss-20b": true,
 }
 
 func getGroqChatModel() string {
@@ -47,7 +45,7 @@ func getGroqChatModel() string {
 			return m
 		}
 	}
-	return "llama-3.3-70b-versatile"
+	return "qwen/qwen3.8-27b"
 }
 
 var citationRegex = regexp.MustCompile(`\[(\d+)\]`)

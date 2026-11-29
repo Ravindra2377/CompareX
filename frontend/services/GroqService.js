@@ -2,8 +2,8 @@
 // GroqService.js — CompareZ AI Layer v2 (Secured)
 // All requests proxy through the CompareZ backend. No API key in the app.
 // Models:
-//   • llama-3.1-8b-instant    → Fast tasks (search, chat, copilot)
-//   • llama-3.3-70b-versatile → Reasoning (meal plan, basket optimizer, deals)
+//   • qwen/qwen3.8-27b        → Fast tasks (search, chat, copilot)
+//   • openai/gpt-oss-20b      → Reasoning (meal plan, basket optimizer, deals)
 //   • whisper-large-v3-turbo  → Voice transcription
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -15,8 +15,8 @@ const PROXY_CHAT_URL = `${API_URL}/ai/chat`;
 const PROXY_AUDIO_URL = `${API_URL}/ai/transcribe`;
 
 export const MODELS = {
-  fast: "llama-3.1-8b-instant",
-  smart: "llama-3.3-70b-versatile",
+  fast: "qwen/qwen3.8-27b",
+  smart: "openai/gpt-oss-20b",
   whisper: "whisper-large-v3-turbo",
 };
 
