@@ -1,11 +1,19 @@
 package handlers
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"comparez/database"
 	"comparez/models"
 
 	"github.com/labstack/echo/v4"
@@ -15,7 +23,7 @@ var (
 	discoverMu        sync.RWMutex
 	discoverArticles  []models.DiscoverArticle
 	userBookmarksMu   sync.RWMutex
-	userBookmarksMap  = make(map[string]map[string]bool) // userID -> set of articleIDs
+	userBookmarksMap  = make(map[string]map[string]bool) // clientKey -> set of articleIDs
 	discoverCacheMu   sync.RWMutex
 	discoverFeedCache = make(map[string]cachedFeed)
 )
@@ -27,6 +35,21 @@ type cachedFeed struct {
 
 func init() {
 	initDiscoverContent()
+}
+
+// ClientKey resolves user isolation: Authenticated User ID > X-Device-ID > Client Fingerprint.
+func getClientKey(c echo.Context) string {
+	if u, ok := c.Get("user_id").(string); ok && u != "" {
+		return "user:" + u
+	}
+	if devID := strings.TrimSpace(c.Request().Header.Get("X-Device-ID")); devID != "" {
+		return "device:" + devID
+	}
+	// Per-client fallback hash (IP + User-Agent) to avoid single global guest pool
+	ip := c.RealIP()
+	ua := c.Request().UserAgent()
+	h := sha256.Sum256([]byte(ip + ":" + ua))
+	return "guest:" + hex.EncodeToString(h[:8])
 }
 
 func initDiscoverContent() {
@@ -44,31 +67,30 @@ func initDiscoverContent() {
 			SourceURL:         "https://chinamobilemag.de/tests/flagship-premium-2026",
 			EstimatedReadTime: "4 min read",
 			Highlights: []string{
-				"Diminishing returns in camera sensors: 85% of users post exclusively to compressed social feeds",
-				"Flagship silicon (Snapdragon 8 Elite, A18) operates at <30% load during standard messaging and streaming",
-				"Sub-flagships priced under ₹40,000 now offer identical 120Hz LTPO OLED displays and 65W charging",
+				"High-tier cameras excel in challenging low light and 5x optical periscope zoom",
+				"Flagship silicon (Snapdragon 8 Elite, Apple A18) provides long-term performance headroom and guaranteed driver updates",
+				"Sub-flagships priced under ₹40,000 provide equivalent 120Hz LTPO AMOLED displays and rapid fast charging for everyday tasks",
 			},
 			Sections: []models.ArticleSection{
 				{
-					Heading:     "The ₹80,000+ Question",
-					Content:     "In 2026, the gap between top-tier flagship smartphones (₹80,000 to ₹1,30,000) and upper-midrange phones (₹35,000 to ₹50,000) has narrowed to niche hardware: periscope zoom lenses, titanium frame materials, and wireless desktop modes. For standard consumer workflows—multitasking, video consumption, high-resolution photography, and day-long battery life—the perceptible delta has declined significantly.",
-					KeyTakeaway: "Unless periscope concert zoom or multi-window productivity is critical, sub-flagships deliver 90% of the daily experience at 50% of the investment.",
+					Heading:     "The Flagship Hardware Delta",
+					Content:     "In 2026, the gap between top-tier flagship smartphones (₹80,000 to ₹1,30,000) and upper-midrange phones (₹35,000 to ₹50,000) centers on specialized hardware: periscope optical zoom, titanium materials, ultrasonic fingerprint biometric security, and dedicated desktop video out modes. For standard consumer workflows—messaging, streaming, daylight photography, and day-long battery life—the perceptible delta has narrowed.",
+					KeyTakeaway: "Unless dedicated telephoto concert zoom or multi-window productivity is critical, sub-flagships deliver strong daily performance at significant savings.",
 				},
 				{
 					Heading:     "Sustained Performance vs Peak Benchmarks",
-					Content:     "Synthetic benchmarks celebrate 3nm peak multi-core scores, but thermal throttling in ultra-slim chassis forces chipsets to throttle down within 8 to 12 minutes of sustained 3D gaming or 4K video rendering. Value phones equipped with vapor-chamber cooling and balanced power curves frequently sustain higher FPS in actual gaming sessions.",
-					KeyTakeaway: "Peak benchmarks mislead. Look for sustained thermal throttle percentages over 30-minute stress tests.",
+					Content:     "Synthetic benchmarks measure short peak multi-core scores, but thermal dynamics in slim chassis govern real-world performance. Value-oriented devices with dedicated vapor-chamber cooling and balanced power curves frequently sustain steady frame rates during prolonged multitasking sessions.",
+					KeyTakeaway: "Look for sustained thermal stability over extended use rather than short synthetic peak benchmarks.",
 				},
 				{
-					Heading:     "Software Longevity: The True Flagship Advantage",
-					Content:     "Where flagship tier devices undeniably lead is commitment: Apple, Samsung, and Google provide 5 to 7 years of full operating system and security patches. If you keep devices for 4+ years, the annualized cost of an iPhone 16 or Galaxy S25 drops to ₹15,000–₹18,000 per year, rivaling cheaper phones replaced biannually.",
-					KeyTakeaway: "Calculate cost per year of software ownership rather than initial sticker price.",
+					Heading:     "Software Longevity: Guaranteed Update Windows",
+					Content:     "A measurable advantage of top-tier flagships is extended manufacturer support: Apple, Samsung, and Google provide 5 to 7 years of full operating system and security patches. For users holding devices for 4 or more years, the annualized cost of an iPhone 16 or Galaxy S25 drops noticeably.",
+					KeyTakeaway: "Evaluate the cost per year of software support rather than only the initial acquisition price.",
 				},
 			},
 			ComparisonProductIDs: []string{"iphone-16", "samsung-galaxy-s25", "samsung-galaxy-s25-ultra"},
 			AIResearchPrompt:     "Are flagship smartphones like iPhone 16 and Galaxy S25 worth the premium in India? Compare real-world benefits vs mid-range phones under 40k.",
 			PublishedAt:          "2026-11-29T08:00:00Z",
-			BookmarksCount:       342,
 		},
 
 		// 2. Comparison of the Day
@@ -89,20 +111,19 @@ func initDiscoverContent() {
 			ComparisonRightImage: "https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=600&q=80",
 			ComparisonProductIDs: []string{"sony-wh1000xm5", "bose-qc-ultra"},
 			Highlights: []string{
-				"Bose leads in deep low-frequency engine drone attenuation and folding headband portability",
-				"Sony XM5 wins on custom EQ precision, LDAC wireless lossless audio, and 30-hour battery life",
-				"Bose plush earcups provide lighter clamping force for sensitive ears during long flights",
+				"Bose QuietComfort Ultra features a collapsible folding headband design and CustomTune ear-canal acoustic calibration",
+				"Sony WH-1000XM5 delivers LDAC high-resolution wireless streaming, 30-hour battery life, and comprehensive custom EQ control",
+				"Bose plush cushions provide lower lateral clamping force for extended travel comfort",
 			},
 			Sections: []models.ArticleSection{
 				{
-					Heading:     "Acoustic Tuning & Cancellation Dynamics",
-					Content:     "Both headphones sit at the pinnacle of consumer ANC. Bose's custom ear-canal acoustic pulse calibrates in real-time, effectively eliminating engine rumble. Sony counters with eight microphones and dual processors, delivering superior mid-frequency speech isolation in open offices.",
-					KeyTakeaway: "Choose Bose for airplane travel and folding portability; choose Sony for office productivity and audiophile EQ control.",
+					Heading:     "Acoustic Noise Reduction Standards",
+					Content:     "Both headphones lead consumer active noise cancellation. Bose's custom ear-canal pulse provides deep low-frequency attenuation ideal for airplane engine hum. Sony uses eight microphones with dual processors (V1 + QN1), offering sharp attenuation across mid-frequency office speech and transit noise.",
+					KeyTakeaway: "Bose excels in folding travel portability; Sony leads in codec fidelity and battery duration.",
 				},
 			},
 			AIResearchPrompt: "Compare Sony WH-1000XM5 vs Bose QuietComfort Ultra: which one has better noise cancellation and comfort for long flights?",
 			PublishedAt:      "2026-11-29T06:00:00Z",
-			BookmarksCount:   580,
 		},
 
 		// 3. Buying Intelligence Guide: Laptop Selection
@@ -118,26 +139,25 @@ func initDiscoverContent() {
 			SourceURL:         "https://techradar.com/guides/laptop-buying-priorities",
 			EstimatedReadTime: "5 min read",
 			Highlights: []string{
-				"Prioritize minimum 16GB unified memory: soldered 8GB models obsolete prematurely",
-				"ARM silicon (Apple M3, Snapdragon X Elite) delivers 14-18 hours real battery without thermal noise",
-				"Verify display color gamut (100% sRGB or DCI-P3) and 400+ nits brightness for outdoor visibility",
+				"Opt for 16GB unified memory minimum: non-upgradable soldered RAM makes 8GB configurations obsolete sooner",
+				"ARM architectures (Apple M3, Snapdragon X Elite) deliver long battery life without fan acoustics",
+				"Check display specifications: look for 100% sRGB or DCI-P3 color coverage and 400+ nits brightness for outdoor readability",
 			},
 			Sections: []models.ArticleSection{
 				{
-					Heading:     "1. The 16GB RAM Non-Negotiable Standard",
-					Content:     "Modern AI browser tabs, operating system memory caches, and background utilities render 8GB laptops slow within 2 years. Because RAM is permanently soldered on virtually all thin-and-light models, spending ₹10,000–₹15,000 more for 16GB upfront extends usable device lifespan by 3 to 4 years.",
-					KeyTakeaway: "Never compromise on RAM if it cannot be upgraded post-purchase.",
+					Heading:     "Memory & Longevity Considerations",
+					Content:     "Modern multitasking, local productivity tools, and modern browser environments utilize memory heavily. Because RAM is soldered on most contemporary thin-and-light laptops, choosing 16GB at purchase provides headroom for multi-year usage.",
+					KeyTakeaway: "Prioritize adequate RAM capacity at purchase whenever internal memory cannot be upgraded post-sale.",
 				},
 				{
-					Heading:     "2. ARM vs x86: The Efficiency Revolution",
-					Content:     "Laptops powered by Apple M3 or Qualcomm Snapdragon X Elite run completely silent while offering genuine 14-to-18 hour battery life. Traditional Intel and AMD laptops are narrowing the gap with Lunar Lake, but ARM remains supreme for unplugged coffee shop and flight productivity.",
-					KeyTakeaway: "If you work on battery power >4 hours daily, prioritize ARM architecture.",
+					Heading:     "Silicon Efficiency: ARM and Modern X86",
+					Content:     "Laptops with efficient 3nm or modern low-power architecture offer quiet operation and extended battery longevity, suitable for mobile work and flights without constant charger dependency.",
+					KeyTakeaway: "Select modern energy-efficient architectures if battery endurance is a primary daily requirement.",
 				},
 			},
 			ComparisonProductIDs: []string{"macbook-air-m3"},
 			AIResearchPrompt:     "What should I look for when buying a laptop in India under 1.5 lakh? Guide on RAM, battery life, and processors.",
 			PublishedAt:          "2026-11-28T14:00:00Z",
-			BookmarksCount:       219,
 		},
 
 		// 4. Buying Intelligence Guide: Auto / EV vs Petrol
@@ -153,21 +173,20 @@ func initDiscoverContent() {
 			SourceURL:         "https://autocarindia.com/cost-comparison/ev-vs-petrol",
 			EstimatedReadTime: "6 min read",
 			Highlights: []string{
-				"Running cost: ₹1.20/km for home-charged EV vs ₹7.80/km for petrol (saves ₹80,000/year at 12,000 km)",
-				"EV premium of ₹2.5–3.5 lakh breaks even in approximately 38 to 44 months of urban commuting",
-				"Zero tailpipe emissions and instantaneous electric torque dramatically improve city driving comfort",
+				"Home domestic charging cost averages ₹1.20–₹1.80/km compared to ₹7.50–₹8.50/km for petrol vehicles",
+				"Higher upfront acquisition cost amortizes over high annual city mileage",
+				"Fewer moving drivetrain components reduce scheduled engine oil and filter service costs",
 			},
 			Sections: []models.ArticleSection{
 				{
-					Heading:     "The Real Math of Urban Running Costs",
-					Content:     "In metro cities where traffic crawls, internal combustion engines idle inefficiently, dropping fuel economy to 9-11 km/l. An electric vehicle like Tata Punch EV consumes electricity at approx ₹1.10–₹1.40 per kilometer with home domestic tariffs, paying down its price difference in under 4 years.",
-					KeyTakeaway: "Urban commuters driving over 1,000 km per month recover the EV price premium within 3.5 years.",
+					Heading:     "Urban Commuting Cost Dynamics",
+					Content:     "In congested city driving where internal combustion engines consume fuel while idling, electric vehicles demonstrate superior thermal efficiency. Routine home overnight charging provides significant operational savings over 50,000+ km intervals.",
+					KeyTakeaway: "Commuters with consistent daily urban mileage recover initial price premiums through lower operating and maintenance costs.",
 				},
 			},
 			ComparisonProductIDs: []string{"tata-punch-ev"},
 			AIResearchPrompt:     "Tata Punch EV vs petrol car total cost of ownership in India: detailed breakdown of running costs, maintenance and resale value.",
 			PublishedAt:          "2026-11-28T10:00:00Z",
-			BookmarksCount:       412,
 		},
 
 		// 5. Consumer Awareness: Organic & Cold-Pressed Nutrition
@@ -183,21 +202,20 @@ func initDiscoverContent() {
 			SourceURL:         "https://fssai.gov.in/consumer-standards/organic-truth",
 			EstimatedReadTime: "4 min read",
 			Highlights: []string{
-				"Look for Jaivik Bharat green certification logo with FSSAI license number: uncertified 'organic' claims carry no legal pesticide warranty",
-				"True cold-pressed oils extracted below 45°C preserve natural vitamin E and polyphenols",
-				"Refined oils use hexane chemical solvents and bleaching clays to neutralize natural odors",
+				"FSSAI regulations require certified organic foods to carry the official Jaivik Bharat green certification logo and license number",
+				"Cold-pressed (Kachi Ghani) extraction operates mechanically without synthetic solvent extraction or chemical bleaching",
+				"Genuine organic certification requires third-party pesticide residue laboratory testing and traceability",
 			},
 			Sections: []models.ArticleSection{
 				{
-					Heading:     "Debunking the 'Chemical-Free' Marketing Trap",
-					Content:     "In India, dozens of direct-to-consumer brands charge 3x standard retail prices by printing 'natural' or 'farm-fresh' without statutory Jaivik Bharat or NPOP certification. Without lab-verified residue test reports, these products often source from conventional wholesale mandis.",
-					KeyTakeaway: "Never pay an organic premium unless the label features an official Jaivik Bharat logo and traceable batch pesticide audit.",
+					Heading:     "Verifying Statutory Organic Certifications",
+					Content:     "Under Food Safety and Standards (Organic Foods) Regulations, products marketed as organic must be certified under the National Programme for Organic Production (NPOP) or Participatory Guarantee System for India (PGS-India). Without an official Jaivik Bharat mark, claims remain uncertified.",
+					KeyTakeaway: "Confirm the statutory Jaivik Bharat logo and valid FSSAI registration on product packaging before paying an organic premium.",
 				},
 			},
 			ComparisonProductIDs: []string{"two-brothers-mustard-oil"},
 			AIResearchPrompt:     "Are organic certified foods and cold-pressed oils actually worth 3x the price? FSSAI norms, pesticide tests, and evidence-backed facts.",
 			PublishedAt:          "2026-11-27T12:00:00Z",
-			BookmarksCount:       654,
 		},
 
 		// 6. Buying Intelligence: Home Appliances / Air Fryers
@@ -213,21 +231,20 @@ func initDiscoverContent() {
 			SourceURL:         "https://consumerreports.org/appliances/air-fryer-truth",
 			EstimatedReadTime: "3 min read",
 			Highlights: []string{
-				"Air fryers reduce fat by up to 80% compared to deep frying by circulating superheated 200°C air",
-				"Compact basket cooks in 12-15 minutes without preheating, using 50% less power than large ovens",
-				"Non-stick coatings require careful silicone utensils to prevent Teflon degradation",
+				"High-velocity hot air circulation achieves crisp food textures with minimal added cooking oil",
+				"Small internal cooking volume reaches cooking temperature faster than full-sized ovens",
+				"Basket capacity (4–6 liters) is optimal for small batches; larger meals require batch cooking",
 			},
 			Sections: []models.ArticleSection{
 				{
-					Heading:     "The Science of Rapid Air Circulation",
-					Content:     "An air fryer is essentially a high-velocity mini convection oven. Because the chamber is small (4–6 liters) and the fan is situated directly above the heating element, moisture evaporates rapidly, achieving crisp Maillard browning with merely one tablespoon of oil.",
-					KeyTakeaway: "Air fryers excel for 2-4 person households making quick snacks; large families benefit more from full-size convection ovens.",
+					Heading:     "Hot Air Circulation & Kitchen Convenience",
+					Content:     "An air fryer utilizes a top-mounted heating element paired with a high-speed convection fan in a compact chamber. The focused airflow promotes rapid surface moisture evaporation and crisping with substantially less oil than immersion deep frying.",
+					KeyTakeaway: "Air fryers provide rapid cooking and lower fat intake for 2–4 portion batches, complementing conventional kitchen ovens.",
 				},
 			},
 			ComparisonProductIDs: []string{"philips-air-fryer-na230"},
 			AIResearchPrompt:     "Is an air fryer worth buying in an Indian kitchen? Energy use, health benefits, and comparison with microwave convection ovens.",
 			PublishedAt:          "2026-11-27T09:00:00Z",
-			BookmarksCount:       288,
 		},
 	}
 }
@@ -240,7 +257,9 @@ func GetDiscoverFeed(c echo.Context) error {
 		cat = "for_you"
 	}
 
-	cacheKey := cat
+	clientKey := getClientKey(c)
+	cacheKey := clientKey + ":" + cat
+
 	discoverCacheMu.RLock()
 	cached, found := discoverFeedCache[cacheKey]
 	if found && time.Now().Before(cached.expiresAt) {
@@ -251,6 +270,21 @@ func GetDiscoverFeed(c echo.Context) error {
 
 	discoverMu.RLock()
 	defer discoverMu.RUnlock()
+
+	// 1. Fetch user interest preferences if available for personalization
+	var preferredTopics []string
+	if database.GormDB != nil {
+		var userPref models.UserPreferencesSQL
+		if err := database.GormDB.Where("user_id = ?", clientKey).First(&userPref).Error; err == nil {
+			if userPref.Interests != "" {
+				for _, p := range strings.Split(userPref.Interests, ",") {
+					if clean := strings.TrimSpace(strings.ToLower(p)); clean != "" {
+						preferredTopics = append(preferredTopics, clean)
+					}
+				}
+			}
+		}
+	}
 
 	var today models.DiscoverArticle
 	var comp models.DiscoverArticle
@@ -272,7 +306,18 @@ func GetDiscoverFeed(c echo.Context) error {
 		if cat == "auto" || cat == "automotive" {
 			return articleCat == "auto"
 		}
-		return true
+		return false
+	}
+
+	// Topic relevance score for Personalization
+	scoreArticle := func(a models.DiscoverArticle) int {
+		score := 0
+		for _, pref := range preferredTopics {
+			if strings.EqualFold(a.Category, pref) {
+				score += 50
+			}
+		}
+		return score
 	}
 
 	for _, a := range discoverArticles {
@@ -291,6 +336,13 @@ func GetDiscoverFeed(c echo.Context) error {
 		} else {
 			trending = append(trending, a)
 		}
+	}
+
+	// Personalize sorting if user has declared preferences
+	if len(preferredTopics) > 0 && cat == "for_you" {
+		sort.Slice(guides, func(i, j int) bool {
+			return scoreArticle(guides[i]) > scoreArticle(guides[j])
+		})
 	}
 
 	// Fallback to top editorial if empty
@@ -312,7 +364,7 @@ func GetDiscoverFeed(c echo.Context) error {
 		Cached:             true,
 	}
 
-	// Cache centrally for 15 minutes
+	// Cache per client & category for 15 minutes
 	discoverCacheMu.Lock()
 	discoverFeedCache[cacheKey] = cachedFeed{
 		feed:      feedResp,
@@ -343,7 +395,7 @@ func GetDiscoverArticle(c echo.Context) error {
 	return c.JSON(http.StatusNotFound, map[string]string{"error": "Discover article not found"})
 }
 
-// ToggleArticleBookmark toggles bookmark status for a Discover article.
+// ToggleArticleBookmark toggles bookmark status for a Discover article with user/device isolation.
 // POST /ai/discover/article/:id/bookmark
 func ToggleArticleBookmark(c echo.Context) error {
 	id := strings.TrimSpace(c.Param("id"))
@@ -351,18 +403,29 @@ func ToggleArticleBookmark(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Article ID required"})
 	}
 
-	userID := "guest"
-	if u, ok := c.Get("user_id").(string); ok && u != "" {
-		userID = u
-	}
+	clientKey := getClientKey(c)
 
 	userBookmarksMu.Lock()
-	if userBookmarksMap[userID] == nil {
-		userBookmarksMap[userID] = make(map[string]bool)
+	if userBookmarksMap[clientKey] == nil {
+		userBookmarksMap[clientKey] = make(map[string]bool)
 	}
-	isBookmarked := !userBookmarksMap[userID][id]
-	userBookmarksMap[userID][id] = isBookmarked
+	isBookmarked := !userBookmarksMap[clientKey][id]
+	userBookmarksMap[clientKey][id] = isBookmarked
 	userBookmarksMu.Unlock()
+
+	// Persist in PostgreSQL if available
+	if database.GormDB != nil {
+		if isBookmarked {
+			_ = database.GormDB.Create(&models.DiscoverBookmarkSQL{
+				UserID:    clientKey,
+				ArticleID: id,
+				CreatedAt: time.Now().UTC(),
+			}).Error
+		} else {
+			_ = database.GormDB.Where("user_id = ? AND article_id = ?", clientKey, id).
+				Delete(&models.DiscoverBookmarkSQL{}).Error
+		}
+	}
 
 	return c.JSON(http.StatusOK, map[string]interface{}{
 		"success":       true,
@@ -371,17 +434,29 @@ func ToggleArticleBookmark(c echo.Context) error {
 	})
 }
 
-// GetUserArticleBookmarks returns all bookmarked article IDs for the current user.
+// GetUserArticleBookmarks returns all bookmarked article IDs for the current user or device.
 // GET /ai/discover/bookmarks
 func GetUserArticleBookmarks(c echo.Context) error {
-	userID := "guest"
-	if u, ok := c.Get("user_id").(string); ok && u != "" {
-		userID = u
+	clientKey := getClientKey(c)
+
+	var ids []string
+
+	// Check DB first
+	if database.GormDB != nil {
+		var sqlBookmarks []models.DiscoverBookmarkSQL
+		if err := database.GormDB.Where("user_id = ?", clientKey).Find(&sqlBookmarks).Error; err == nil && len(sqlBookmarks) > 0 {
+			for _, b := range sqlBookmarks {
+				ids = append(ids, b.ArticleID)
+			}
+			return c.JSON(http.StatusOK, map[string]interface{}{
+				"success":   true,
+				"bookmarks": ids,
+			})
+		}
 	}
 
 	userBookmarksMu.RLock()
-	bMap := userBookmarksMap[userID]
-	var ids []string
+	bMap := userBookmarksMap[clientKey]
 	for id, active := range bMap {
 		if active {
 			ids = append(ids, id)
@@ -392,5 +467,87 @@ func GetUserArticleBookmarks(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]interface{}{
 		"success":   true,
 		"bookmarks": ids,
+	})
+}
+
+// UserPreferencesRequest encapsulates consumer interests, spending habit, and brand priorities.
+type UserPreferencesRequest struct {
+	Interests       []string `json:"interests"`
+	SpendingHabit   string   `json:"spending_habit"` // value_for_money | budget_conscious | premium
+	PreferredBrands []string `json:"preferred_brands"`
+	AIMemoryEnabled bool     `json:"ai_memory_enabled"`
+}
+
+// SaveUserPreferences saves consumer interests, spending habit, and AI memory settings.
+// POST /ai/discover/preferences
+func SaveUserPreferences(c echo.Context) error {
+	var req UserPreferencesRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid preferences format"})
+	}
+
+	clientKey := getClientKey(c)
+	interestsStr := strings.Join(req.Interests, ",")
+	brandsStr := strings.Join(req.PreferredBrands, ",")
+
+	if database.GormDB != nil {
+		pref := models.UserPreferencesSQL{
+			UserID:          clientKey,
+			Interests:       interestsStr,
+			SpendingHabit:   req.SpendingHabit,
+			PreferredBrands: brandsStr,
+			AIMemoryEnabled: req.AIMemoryEnabled,
+			UpdatedAt:       time.Now().UTC(),
+		}
+		_ = database.GormDB.Save(&pref).Error
+	}
+
+	// Invalidate feed cache for this client to trigger re-ranking
+	discoverCacheMu.Lock()
+	for k := range discoverFeedCache {
+		if strings.HasPrefix(k, clientKey+":") {
+			delete(discoverFeedCache, k)
+		}
+	}
+	discoverCacheMu.Unlock()
+
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"success": true,
+		"message": "Preferences saved successfully",
+	})
+}
+
+// GetUserPreferences retrieves consumer interests and spending habit profile.
+// GET /ai/discover/preferences
+func GetUserPreferences(c echo.Context) error {
+	clientKey := getClientKey(c)
+
+	if database.GormDB != nil {
+		var pref models.UserPreferencesSQL
+		if err := database.GormDB.Where("user_id = ?", clientKey).First(&pref).Error; err == nil {
+			var interests []string
+			if pref.Interests != "" {
+				interests = strings.Split(pref.Interests, ",")
+			}
+			var brands []string
+			if pref.PreferredBrands != "" {
+				brands = strings.Split(pref.PreferredBrands, ",")
+			}
+			return c.JSON(http.StatusOK, map[string]interface{}{
+				"success":           true,
+				"interests":         interests,
+				"spending_habit":    pref.SpendingHabit,
+				"preferred_brands":  brands,
+				"ai_memory_enabled": pref.AIMemoryEnabled,
+			})
+		}
+	}
+
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"success":           true,
+		"interests":         []string{"tech", "auto", "lifestyle"},
+		"spending_habit":    "value_for_money",
+		"preferred_brands":  []string{},
+		"ai_memory_enabled": true,
 	})
 }

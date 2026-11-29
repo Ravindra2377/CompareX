@@ -191,6 +191,8 @@ func main() {
 	e.GET("/ai/discover/article/:id", handlers.GetDiscoverArticle, handlers.OptionalAuth, aiLimiter)
 	e.POST("/ai/discover/article/:id/bookmark", handlers.ToggleArticleBookmark, handlers.OptionalAuth, aiLimiter)
 	e.GET("/ai/discover/bookmarks", handlers.GetUserArticleBookmarks, handlers.OptionalAuth, aiLimiter)
+	e.POST("/ai/discover/preferences", handlers.SaveUserPreferences, handlers.OptionalAuth, aiLimiter)
+	e.GET("/ai/discover/preferences", handlers.GetUserPreferences, handlers.OptionalAuth, aiLimiter)
 
 	// Start server
 	port := os.Getenv("PORT")

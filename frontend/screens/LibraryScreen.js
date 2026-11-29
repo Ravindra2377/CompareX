@@ -8,6 +8,9 @@ import {
   Alert,
   Share,
   Image,
+  ScrollView,
+  TextInput,
+  Modal,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -26,12 +29,19 @@ const LibraryScreen = ({ navigation }) => {
   const { themeColors, isDark } = useTheme();
   const { wishlist, toggleWishlist } = useContext(WishlistContext);
 
-  const [activeTab, setActiveTab] = useState("answers"); // "answers" | "products" | "articles" | "history"
+  const [activeTab, setActiveTab] = useState("answers"); // "answers" | "products" | "articles" | "collections" | "history"
   const [conversations, setConversations] = useState([]);
   const [savedAnswers, setSavedAnswers] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
   const [savedProducts, setSavedProducts] = useState([]);
   const [savedArticles, setSavedArticles] = useState([]);
+  const [collections, setCollections] = useState([]);
+
+  // Create Collection Modal state
+  const [isCreateModalVisible, setIsCreateModalVisible] = useState(false);
+  const [newPlanTitle, setNewPlanTitle] = useState("");
+  const [newPlanBudget, setNewPlanBudget] = useState("");
+  const [newPlanDesc, setNewPlanDesc] = useState("");
 
   useEffect(() => {
     loadLibraryData();
@@ -62,6 +72,71 @@ const LibraryScreen = ({ navigation }) => {
         setSavedArticles(resolved.filter(Boolean));
       } else {
         setSavedArticles([]);
+      }
+
+      // Load purchase plans / collections
+      const collectionsRaw = await AsyncStorage.getItem("@comparez_user_collections");
+      if (collectionsRaw) {
+        setCollections(JSON.parse(collectionsRaw));
+      } else {
+        const seedCollections = [
+          {
+            id: "col-laptop-plan",
+            title: "New Laptop Purchase",
+            budget: "₹1,30,000",
+            description: "Comparison and research for high-performance everyday productivity notebook",
+            created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+            items: [
+              {
+                id: "apple-macbook-air-m3-16gb",
+                type: "product",
+                title: "Apple MacBook Air 15\" M3 (16GB / 512GB)",
+                brand: "Apple",
+                price: "₹1,34,900",
+                subtitle: "Snapdragon / M3 battery benchmark leader",
+              },
+              {
+                id: "comp-m3-vs-xps13",
+                type: "comparison",
+                title: "MacBook Air M3 vs Dell XPS 13 Core Ultra",
+                productIds: ["apple-macbook-air-m3-16gb", "dell-xps-13-intel-core-ultra-7"],
+                subtitle: "Unified memory vs Intel Lunar Lake battery comparison",
+              },
+              {
+                id: "article-buying-guide-laptops-2026",
+                type: "article",
+                title: "Laptop Buying Guide 2026: RAM & Display Standards",
+                subtitle: "Why 8GB is no longer recommended for sustained multitasking",
+              },
+            ],
+          },
+          {
+            id: "col-audio-setup",
+            title: "Travel Audio Setup",
+            budget: "₹35,000",
+            description: "Noise cancelling headphones and DAC accessories for long flights",
+            created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
+            items: [
+              {
+                id: "sony-wh-1000xm5",
+                type: "product",
+                title: "Sony WH-1000XM5 Wireless ANC Headphones",
+                brand: "Sony",
+                price: "₹26,990",
+                subtitle: "Dual processors, 8 mics, 30h battery",
+              },
+              {
+                id: "comp-xm5-vs-bose",
+                type: "comparison",
+                title: "Sony WH-1000XM5 vs Bose QuietComfort Ultra",
+                productIds: ["sony-wh-1000xm5", "bose-quietcomfort-ultra"],
+                subtitle: "LDAC audio vs Spatial Audio comparison",
+              },
+            ],
+          },
+        ];
+        setCollections(seedCollections);
+        await AsyncStorage.setItem("@comparez_user_collections", JSON.stringify(seedCollections));
       }
     } catch {}
   };
@@ -116,6 +191,172 @@ const LibraryScreen = ({ navigation }) => {
       });
     } catch {}
   };
+
+  const deleteCollection = async (id) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const updated = collections.filter((item) => item.id !== id);
+    setCollections(updated);
+    await AsyncStorage.setItem("@comparez_user_collections", JSON.stringify(updated));
+  };
+
+  const removeItemFromCollection = async (collectionId, itemId) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const updated = collections.map((col) => {
+      if (col.id === collectionId) {
+        return {
+          ...col,
+          items: (col.items || []).filter((it) => it.id !== itemId),
+        };
+      }
+      return col;
+    });
+    setCollections(updated);
+    await AsyncStorage.setItem("@comparez_user_collections", JSON.stringify(updated));
+  };
+
+  const createCollection = async () => {
+    if (!newPlanTitle.trim()) {
+      Alert.alert("Title Required", "Please enter a title for your purchase plan collection.");
+      return;
+    }
+    const newCol = {
+      id: `col-${Date.now()}`,
+      title: newPlanTitle.trim(),
+      budget: newPlanBudget.trim() || "",
+      description: newPlanDesc.trim() || "",
+      created_at: new Date().toISOString(),
+      items: [],
+    };
+    const updated = [newCol, ...collections];
+    setCollections(updated);
+    await AsyncStorage.setItem("@comparez_user_collections", JSON.stringify(updated));
+    setNewPlanTitle("");
+    setNewPlanBudget("");
+    setNewPlanDesc("");
+    setIsCreateModalVisible(false);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const handleOpenCollectionItem = (it) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (it.type === "product") {
+      navigation.navigate("ProductIntelligence", { productId: it.id, product: it });
+    } else if (it.type === "comparison") {
+      navigation.navigate("ProductComparison", { productIds: it.productIds || [] });
+    } else if (it.type === "article") {
+      navigation.navigate("DiscoverArticle", { articleId: it.id, article: it });
+    } else {
+      navigation.navigate("AIResearch", { initialQuery: it.title || it.subtitle || "Purchase research" });
+    }
+  };
+
+  const renderCollectionCard = ({ item: col }) => (
+    <View style={[styles.card, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
+      <View style={styles.cardHeader}>
+        <View style={[styles.cardTag, { backgroundColor: "rgba(59, 130, 246, 0.15)" }]}>
+          <Ionicons name="folder" size={11} color="#3B82F6" />
+          <Text style={[FONTS.monoBold, { fontSize: 10, color: "#3B82F6", marginLeft: 4 }]}>
+            PURCHASE PLAN
+          </Text>
+        </View>
+        {col.budget ? (
+          <View style={[styles.budgetBadge, { backgroundColor: `${themeColors.coriander || "#059669"}18`, marginLeft: 8 }]}>
+            <Ionicons name="wallet-outline" size={11} color={themeColors.coriander || "#059669"} />
+            <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.coriander || "#059669", marginLeft: 4 }]}>
+              {col.budget}
+            </Text>
+          </View>
+        ) : null}
+        <TouchableOpacity
+          style={[styles.iconBtn, { marginLeft: "auto" }]}
+          onPress={() => deleteCollection(col.id)}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="trash-outline" size={16} color={themeColors.inkFaint} />
+        </TouchableOpacity>
+      </View>
+
+      <Text style={[FONTS.uiBodyBold, { fontSize: 16, color: themeColors.ink, marginTop: 8 }]}>
+        {col.title}
+      </Text>
+      {col.description ? (
+        <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, marginTop: 4, lineHeight: 18 }]} numberOfLines={2}>
+          {col.description}
+        </Text>
+      ) : null}
+
+      {/* Items list in collection */}
+      <View style={styles.collectionItemsList}>
+        <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, letterSpacing: 0.5, marginBottom: 6 }]}>
+          GROUPED ASSETS ({col.items?.length || 0})
+        </Text>
+        {col.items && col.items.length > 0 ? (
+          col.items.map((it) => (
+            <TouchableOpacity
+              key={it.id || it.title}
+              style={[styles.collectionItemRow, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}
+              onPress={() => handleOpenCollectionItem(it)}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name={
+                  it.type === "product"
+                    ? "basket-outline"
+                    : it.type === "comparison"
+                    ? "git-compare-outline"
+                    : it.type === "article"
+                    ? "newspaper-outline"
+                    : "sparkles-outline"
+                }
+                size={14}
+                color={themeColors.primary}
+              />
+              <View style={{ flex: 1, marginLeft: 8 }}>
+                <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.ink }]} numberOfLines={1}>
+                  {it.title}
+                </Text>
+                {it.price || it.subtitle ? (
+                  <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkSoft }]} numberOfLines={1}>
+                    {it.price ? `${it.price} • ` : ""}{it.subtitle || ""}
+                  </Text>
+                ) : null}
+              </View>
+              <TouchableOpacity
+                onPress={() => removeItemFromCollection(col.id, it.id)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={{ padding: 4 }}
+              >
+                <Ionicons name="close" size={14} color={themeColors.inkFaint} />
+              </TouchableOpacity>
+            </TouchableOpacity>
+          ))
+        ) : (
+          <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.inkFaint, fontStyle: "italic", marginVertical: 4 }]}>
+            No products or research grouped yet.
+          </Text>
+        )}
+      </View>
+
+      {/* Card footer */}
+      <View style={[styles.cardFooter, { borderTopColor: themeColors.line }]}>
+        <TouchableOpacity
+          style={styles.actionLink}
+          onPress={() => {
+            navigation.navigate("AIResearch", {
+              initialQuery: `Evaluate my purchase plan for "${col.title}" with budget ${col.budget || "unspecified"}. Are there better alternative models or value considerations?`,
+            });
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <Ionicons name="sparkles" size={12} color={themeColors.primary} style={{ marginRight: 4 }} />
+            <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.primary }]}>
+              AI Purchase Advisor →
+            </Text>
+          </View>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
 
   const renderSavedItem = ({ item }) => {
     const isConv = !!item.title;
@@ -298,46 +539,53 @@ const LibraryScreen = ({ navigation }) => {
       <BrandHeader editorial title="Library" />
 
       {/* ── Tabs Segmented Bar ── */}
-      <View style={[styles.tabsBar, { borderBottomColor: themeColors.line }]}>
-        {[
-          { id: "answers", label: `Chats (${conversations.length + savedAnswers.length})`, icon: "chatbubbles-outline" },
-          { id: "products", label: `Wishlist (${wishlist.length})`, icon: "heart-outline" },
-          { id: "articles", label: `Articles (${savedArticles.length})`, icon: "newspaper-outline" },
-          { id: "history", label: `History (${searchHistory.length})`, icon: "time-outline" },
-        ].map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <TouchableOpacity
-              key={tab.id}
-              style={[
-                styles.tabItem,
-                isActive && [styles.activeTabItem, { borderBottomColor: themeColors.primary }],
-              ]}
-              onPress={() => {
-                setActiveTab(tab.id);
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              }}
-            >
-              <Ionicons
-                name={tab.icon}
-                size={14}
-                color={isActive ? themeColors.primary : themeColors.inkSoft}
-              />
-              <Text
+      <View style={{ borderBottomWidth: 1, borderBottomColor: themeColors.line }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsBarScroll}
+        >
+          {[
+            { id: "answers", label: `Chats (${conversations.length + savedAnswers.length})`, icon: "chatbubbles-outline" },
+            { id: "products", label: `Wishlist (${wishlist.length})`, icon: "heart-outline" },
+            { id: "articles", label: `Articles (${savedArticles.length})`, icon: "newspaper-outline" },
+            { id: "collections", label: `Collections (${collections.length})`, icon: "folder-open-outline" },
+            { id: "history", label: `History (${searchHistory.length})`, icon: "time-outline" },
+          ].map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <TouchableOpacity
+                key={tab.id}
                 style={[
-                  FONTS.uiBodyBold,
-                  {
-                    fontSize: 12,
-                    marginLeft: 5,
-                    color: isActive ? themeColors.primary : themeColors.inkSoft,
-                  },
+                  styles.tabScrollItem,
+                  isActive && [styles.activeTabItem, { borderBottomColor: themeColors.primary }],
                 ]}
+                onPress={() => {
+                  setActiveTab(tab.id);
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }}
               >
-                {tab.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+                <Ionicons
+                  name={tab.icon}
+                  size={14}
+                  color={isActive ? themeColors.primary : themeColors.inkSoft}
+                />
+                <Text
+                  style={[
+                    FONTS.uiBodyBold,
+                    {
+                      fontSize: 12,
+                      marginLeft: 6,
+                      color: isActive ? themeColors.primary : themeColors.inkSoft,
+                    },
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {/* ── Content List ── */}
@@ -465,6 +713,58 @@ const LibraryScreen = ({ navigation }) => {
         />
       )}
 
+      {activeTab === "collections" && (
+        <FlatList
+          data={collections}
+          keyExtractor={(item) => item.id}
+          renderItem={renderCollectionCard}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          ListHeaderComponent={
+            <View style={styles.collectionsHeader}>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={[FONTS.monoBold, { fontSize: 11, color: themeColors.inkFaint, letterSpacing: 0.5 }]}>
+                  PURCHASE PLANS & RESEARCH
+                </Text>
+                <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.inkSoft, marginTop: 2 }]}>
+                  Group products, comparisons and articles into actionable purchase plans.
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.addCollectionBtn, { backgroundColor: themeColors.primary }]}
+                onPress={() => setIsCreateModalVisible(true)}
+              >
+                <Ionicons name="add" size={15} color="#FFFFFF" />
+                <Text style={[FONTS.uiBodyBold, { fontSize: 11, color: "#FFFFFF", marginLeft: 4 }]}>
+                  New Plan
+                </Text>
+              </TouchableOpacity>
+            </View>
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyWrap}>
+              <View style={[styles.emptyIconCircle, { backgroundColor: "rgba(59, 130, 246, 0.15)" }]}>
+                <Ionicons name="folder-open-outline" size={30} color="#3B82F6" />
+              </View>
+              <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 12 }]}>
+                No purchase plans yet
+              </Text>
+              <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
+                Create collections like "New Laptop Purchase" or "Travel Audio" to organize your comparisons and verified intelligence.
+              </Text>
+              <TouchableOpacity
+                style={[styles.primaryActionBtn, { backgroundColor: "#3B82F6" }]}
+                onPress={() => setIsCreateModalVisible(true)}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
+                  Create First Plan
+                </Text>
+              </TouchableOpacity>
+            </View>
+          }
+        />
+      )}
+
       {activeTab === "history" && (
         <FlatList
           data={searchHistory}
@@ -501,6 +801,80 @@ const LibraryScreen = ({ navigation }) => {
           }
         />
       )}
+
+      {/* ── Create Collection Modal ── */}
+      <Modal
+        visible={isCreateModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsCreateModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink }]}>
+                New Purchase Plan
+              </Text>
+              <TouchableOpacity onPress={() => setIsCreateModalVisible(false)}>
+                <Ionicons name="close" size={20} color={themeColors.inkFaint} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, marginTop: 14, letterSpacing: 0.5 }]}>
+              COLLECTION TITLE
+            </Text>
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: themeColors.paper, borderColor: themeColors.line, color: themeColors.ink }]}
+              placeholder="e.g. Home Espresso Setup, Gaming PC 2026"
+              placeholderTextColor={themeColors.inkFaint}
+              value={newPlanTitle}
+              onChangeText={setNewPlanTitle}
+            />
+
+            <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, marginTop: 12, letterSpacing: 0.5 }]}>
+              TARGET BUDGET (OPTIONAL)
+            </Text>
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: themeColors.paper, borderColor: themeColors.line, color: themeColors.ink }]}
+              placeholder="e.g. ₹50,000 or ₹1.5 Lakhs"
+              placeholderTextColor={themeColors.inkFaint}
+              value={newPlanBudget}
+              onChangeText={setNewPlanBudget}
+            />
+
+            <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, marginTop: 12, letterSpacing: 0.5 }]}>
+              NOTES OR GOALS (OPTIONAL)
+            </Text>
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: themeColors.paper, borderColor: themeColors.line, color: themeColors.ink, height: 60 }]}
+              placeholder="e.g. Looking for dual-boiler machine with PID control..."
+              placeholderTextColor={themeColors.inkFaint}
+              multiline
+              value={newPlanDesc}
+              onChangeText={setNewPlanDesc}
+            />
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, { borderColor: themeColors.line }]}
+                onPress={() => setIsCreateModalVisible(false)}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.inkSoft }]}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalSaveBtn, { backgroundColor: themeColors.primary }]}
+                onPress={createCollection}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
+                  Save Plan
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -514,6 +888,18 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     paddingHorizontal: 8,
   },
+  tabsBarScroll: {
+    flexDirection: "row",
+    paddingHorizontal: 12,
+  },
+  tabScrollItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
   tabItem: {
     flex: 1,
     flexDirection: "row",
@@ -525,6 +911,84 @@ const styles = StyleSheet.create({
   },
   activeTabItem: {
     borderBottomWidth: 2,
+  },
+  budgetBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  collectionsHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 14,
+    paddingHorizontal: 2,
+  },
+  addCollectionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  collectionItemsList: {
+    marginTop: 10,
+  },
+  collectionItemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 6,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  modalBox: {
+    width: "100%",
+    maxWidth: 420,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 20,
+    ...SHADOWS.md,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 6,
+    fontSize: 13,
+  },
+  modalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    marginTop: 20,
+    gap: 10,
+  },
+  modalCancelBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  modalSaveBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 8,
   },
   listContent: {
     padding: 16,

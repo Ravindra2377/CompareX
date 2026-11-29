@@ -27,6 +27,14 @@ export default function DiscoverScreen({ navigation }) {
   const [prefModalVisible, setPrefModalVisible] = useState(false);
   const [selectedTopics, setSelectedTopics] = useState(["tech", "auto", "lifestyle"]);
 
+  useEffect(() => {
+    DiscoverService.getPreferences().then((pref) => {
+      if (pref && Array.isArray(pref.interests) && pref.interests.length > 0) {
+        setSelectedTopics(pref.interests);
+      }
+    });
+  }, []);
+
   const loadFeed = useCallback(async (tabId) => {
     try {
       const data = await DiscoverService.getDiscoverFeed(tabId);
@@ -74,8 +82,9 @@ export default function DiscoverScreen({ navigation }) {
   const handleExploreComparison = (article) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (article.comparison_product_ids && article.comparison_product_ids.length >= 2) {
-      navigation.navigate("Search", {
-        query: article.comparison_product_ids.join(" vs "),
+      navigation.navigate("ProductComparison", {
+        productIds: article.comparison_product_ids,
+        category: article.category,
       });
     } else {
       navigation.navigate("AIResearch", {
@@ -304,9 +313,16 @@ export default function DiscoverScreen({ navigation }) {
 
           <TouchableOpacity
             style={styles.doneBtn}
-            onPress={() => {
+            onPress={async () => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              await DiscoverService.savePreferences({
+                interests: selectedTopics,
+                spending_habit: "value_for_money",
+                preferred_brands: [],
+                ai_memory_enabled: true,
+              });
               setPrefModalVisible(false);
+              loadFeed(activeTab);
             }}
           >
             <Text style={[FONTS.uiBodyBold, { color: "#FFFFFF", fontSize: 15 }]}>

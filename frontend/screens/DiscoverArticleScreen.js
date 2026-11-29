@@ -64,8 +64,9 @@ export default function DiscoverArticleScreen({ route, navigation }) {
   const handleOpenComparison = () => {
     if (!article?.comparison_product_ids?.length) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    navigation.navigate("Search", {
-      query: article.comparison_product_ids.join(" vs "),
+    navigation.navigate("ProductComparison", {
+      productIds: article.comparison_product_ids,
+      category: article.category,
     });
   };
 

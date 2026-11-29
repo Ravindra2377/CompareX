@@ -1,12 +1,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // DiscoverService.js — CompareZ V9 Intelligent Discover Engine
-// Provides curated editorial intelligence, daily comparisons, guides, and caching
+// Provides curated editorial intelligence, daily comparisons, guides, preferences and isolated bookmarks
 // ─────────────────────────────────────────────────────────────────────────────
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../config/api";
-
-const BOOKMARKS_STORAGE_KEY = "@comparez_discover_bookmarks_v1";
 
 export const DISCOVER_TABS = [
   { id: "for_you", label: "For You" },
@@ -15,6 +13,29 @@ export const DISCOVER_TABS = [
   { id: "lifestyle", label: "Lifestyle" },
   { id: "auto", label: "Auto" },
 ];
+
+let cachedDeviceId = null;
+async function getDeviceId() {
+  if (cachedDeviceId) return cachedDeviceId;
+  try {
+    let id = await AsyncStorage.getItem("@comparez_device_id");
+    if (!id) {
+      id = "dev_" + Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
+      await AsyncStorage.setItem("@comparez_device_id", id);
+    }
+    cachedDeviceId = id;
+    return id;
+  } catch {
+    return "client_default";
+  }
+}
+
+async function getBookmarksStorageKey() {
+  const devId = await getDeviceId();
+  return `@comparez_discover_bookmarks_${devId}`;
+}
+
+const PREFERENCES_STORAGE_KEY = "@comparez_discover_preferences_v1";
 
 export const FALLBACK_DISCOVER_FEED = {
   today_intelligence: {
@@ -29,26 +50,30 @@ export const FALLBACK_DISCOVER_FEED = {
     source_url: "https://chinamobilemag.de/tests/flagship-premium-2026",
     estimated_read_time: "4 min read",
     highlights: [
-      "Diminishing returns in camera sensors: 85% of users post exclusively to compressed social feeds",
-      "Flagship silicon (Snapdragon 8 Elite, A18) operates at <30% load during standard messaging and streaming",
-      "Sub-flagships priced under ₹40,000 now offer identical 120Hz LTPO OLED displays and 65W charging",
+      "High-tier cameras excel in challenging low light and 5x optical periscope zoom",
+      "Flagship silicon (Snapdragon 8 Elite, Apple A18) provides long-term performance headroom and guaranteed driver updates",
+      "Sub-flagships priced under ₹40,000 provide equivalent 120Hz LTPO AMOLED displays and rapid fast charging for everyday tasks",
     ],
     sections: [
       {
-        heading: "The ₹80,000+ Question",
-        content: "In 2026, the gap between top-tier flagship smartphones (₹80,000 to ₹1,30,000) and upper-midrange phones (₹35,000 to ₹50,000) has narrowed to niche hardware: periscope zoom lenses, titanium frame materials, and wireless desktop modes. For standard consumer workflows, the perceptible delta has declined significantly.",
-        key_takeaway: "Unless periscope concert zoom or multi-window productivity is critical, sub-flagships deliver 90% of the daily experience at 50% of the investment.",
+        heading: "The Flagship Hardware Delta",
+        content: "In 2026, the gap between top-tier flagship smartphones (₹80,000 to ₹1,30,000) and upper-midrange phones (₹35,000 to ₹50,000) centers on specialized hardware: periscope optical zoom, titanium materials, ultrasonic fingerprint biometric security, and dedicated desktop video out modes. For standard consumer workflows, the perceptible delta has narrowed.",
+        key_takeaway: "Unless dedicated telephoto concert zoom or multi-window productivity is critical, sub-flagships deliver strong daily performance at significant savings.",
       },
       {
         heading: "Sustained Performance vs Peak Benchmarks",
-        content: "Synthetic benchmarks celebrate 3nm peak multi-core scores, but thermal throttling in ultra-slim chassis forces chipsets to throttle down within 8 to 12 minutes of sustained 3D gaming. Value phones with vapor chambers frequently sustain higher FPS in actual gaming sessions.",
-        key_takeaway: "Peak benchmarks mislead. Look for sustained thermal throttle percentages over 30-minute stress tests.",
+        content: "Synthetic benchmarks measure short peak multi-core scores, but thermal dynamics in slim chassis govern real-world performance. Value-oriented devices with dedicated vapor-chamber cooling and balanced power curves frequently sustain steady frame rates during prolonged multitasking sessions.",
+        key_takeaway: "Look for sustained thermal stability over extended use rather than short synthetic peak benchmarks.",
+      },
+      {
+        heading: "Software Longevity: Guaranteed Update Windows",
+        content: "A measurable advantage of top-tier flagships is extended manufacturer support: Apple, Samsung, and Google provide 5 to 7 years of full operating system and security patches. For users holding devices for 4 or more years, the annualized cost of an iPhone 16 or Galaxy S25 drops noticeably.",
+        key_takeaway: "Evaluate the cost per year of software support rather than only the initial acquisition price.",
       },
     ],
     comparison_product_ids: ["iphone-16", "samsung-galaxy-s25", "samsung-galaxy-s25-ultra"],
     ai_research_prompt: "Are flagship smartphones like iPhone 16 and Galaxy S25 worth the premium in India? Compare real-world benefits vs mid-range phones under 40k.",
     published_at: "2026-11-29T08:00:00Z",
-    bookmarks_count: 342,
   },
   comparison_of_the_day: {
     id: "compare-day-xm5-qc-ultra",
@@ -67,19 +92,19 @@ export const FALLBACK_DISCOVER_FEED = {
     comparison_right_image: "https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=600&q=80",
     comparison_product_ids: ["sony-wh1000xm5", "bose-qc-ultra"],
     highlights: [
-      "Bose leads in deep low-frequency engine drone attenuation and folding headband portability",
-      "Sony XM5 wins on custom EQ precision, LDAC wireless lossless audio, and 30-hour battery life",
+      "Bose QuietComfort Ultra features a collapsible folding headband design and CustomTune ear-canal acoustic calibration",
+      "Sony WH-1000XM5 delivers LDAC high-resolution wireless streaming, 30-hour battery life, and comprehensive custom EQ control",
+      "Bose plush cushions provide lower lateral clamping force for extended travel comfort",
     ],
     sections: [
       {
-        heading: "Acoustic Tuning & Cancellation Dynamics",
-        content: "Both headphones sit at the pinnacle of consumer ANC. Bose's custom ear-canal acoustic pulse calibrates in real-time, effectively eliminating engine rumble. Sony counters with eight microphones and dual processors, delivering superior mid-frequency speech isolation.",
-        key_takeaway: "Choose Bose for airplane travel; choose Sony for office productivity and audiophile EQ control.",
+        heading: "Acoustic Noise Reduction Standards",
+        content: "Both headphones lead consumer active noise cancellation. Bose's custom ear-canal pulse provides deep low-frequency attenuation ideal for airplane engine hum. Sony uses eight microphones with dual processors (V1 + QN1), offering sharp attenuation across mid-frequency office speech and transit noise.",
+        key_takeaway: "Bose excels in folding travel portability; Sony leads in codec fidelity and battery duration.",
       },
     ],
     ai_research_prompt: "Compare Sony WH-1000XM5 vs Bose QuietComfort Ultra: which one has better noise cancellation and comfort for long flights?",
     published_at: "2026-11-29T06:00:00Z",
-    bookmarks_count: 580,
   },
   buying_guides: [
     {
@@ -146,11 +171,14 @@ export const FALLBACK_DISCOVER_FEED = {
 
 const DiscoverService = {
   /**
-   * Retrieves Discover feed by category.
+   * Retrieves Discover feed by category with client device isolation.
    */
   async getDiscoverFeed(category = "for_you") {
     try {
-      const resp = await fetch(`${API_URL}/ai/discover/feed?category=${encodeURIComponent(category)}`);
+      const devId = await getDeviceId();
+      const resp = await fetch(`${API_URL}/ai/discover/feed?category=${encodeURIComponent(category)}`, {
+        headers: { "X-Device-ID": devId },
+      });
       if (resp.ok) {
         const data = await resp.json();
         if (data && (data.today_intelligence || data.comparison_of_the_day)) {
@@ -195,7 +223,10 @@ const DiscoverService = {
   async getArticle(id) {
     if (!id) return null;
     try {
-      const resp = await fetch(`${API_URL}/ai/discover/article/${id}`);
+      const devId = await getDeviceId();
+      const resp = await fetch(`${API_URL}/ai/discover/article/${id}`, {
+        headers: { "X-Device-ID": devId },
+      });
       if (resp.ok) {
         return await resp.json();
       }
@@ -217,12 +248,13 @@ const DiscoverService = {
   },
 
   /**
-   * Checks if an article is bookmarked locally.
+   * Checks if an article is bookmarked locally with client isolation.
    */
   async isArticleBookmarked(articleId) {
     if (!articleId) return false;
     try {
-      const raw = await AsyncStorage.getItem(BOOKMARKS_STORAGE_KEY);
+      const key = await getBookmarksStorageKey();
+      const raw = await AsyncStorage.getItem(key);
       const list = raw ? JSON.parse(raw) : [];
       return list.includes(articleId);
     } catch {
@@ -231,12 +263,13 @@ const DiscoverService = {
   },
 
   /**
-   * Toggles bookmark state for an article.
+   * Toggles bookmark state for an article with user/device isolation.
    */
   async toggleBookmark(articleId) {
     if (!articleId) return false;
     try {
-      const raw = await AsyncStorage.getItem(BOOKMARKS_STORAGE_KEY);
+      const key = await getBookmarksStorageKey();
+      const raw = await AsyncStorage.getItem(key);
       let list = raw ? JSON.parse(raw) : [];
       let newState = false;
 
@@ -248,11 +281,15 @@ const DiscoverService = {
         newState = true;
       }
 
-      await AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(list));
+      await AsyncStorage.setItem(key, JSON.stringify(list));
 
-      // Attempt remote sync in background
+      // Attempt remote sync with device isolation
       try {
-        fetch(`${API_URL}/ai/discover/article/${articleId}/bookmark`, { method: "POST" });
+        const devId = await getDeviceId();
+        fetch(`${API_URL}/ai/discover/article/${articleId}/bookmark`, {
+          method: "POST",
+          headers: { "X-Device-ID": devId },
+        });
       } catch {}
 
       return newState;
@@ -262,15 +299,53 @@ const DiscoverService = {
   },
 
   /**
-   * Gets list of all bookmarked article IDs.
+   * Gets list of all bookmarked article IDs for current device.
    */
   async getBookmarks() {
     try {
-      const raw = await AsyncStorage.getItem(BOOKMARKS_STORAGE_KEY);
+      const key = await getBookmarksStorageKey();
+      const raw = await AsyncStorage.getItem(key);
       return raw ? JSON.parse(raw) : [];
     } catch {
       return [];
     }
+  },
+
+  /**
+   * Saves consumer interests, spending habit, and AI memory settings.
+   */
+  async savePreferences(preferences) {
+    try {
+      await AsyncStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+      const devId = await getDeviceId();
+      await fetch(`${API_URL}/ai/discover/preferences`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Device-ID": devId,
+        },
+        body: JSON.stringify(preferences),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * Retrieves saved consumer preferences.
+   */
+  async getPreferences() {
+    try {
+      const raw = await AsyncStorage.getItem(PREFERENCES_STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return {
+      interests: ["tech", "auto", "lifestyle"],
+      spending_habit: "value_for_money",
+      preferred_brands: [],
+      ai_memory_enabled: true,
+    };
   },
 };
 

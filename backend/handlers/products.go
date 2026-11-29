@@ -590,6 +590,7 @@ func discoverLocalOrWeb(ctx context.Context, req models.ProductDiscoveryRequest)
 		prodNameLower := strings.ToLower(prod.Name)
 		prodIDLower := strings.ToLower(prod.ID)
 
+		if queryLower != "" {
 			// Exact model alias and variant matching for consumer convenience
 			if (queryLower == "xm5" || queryLower == "wh-1000xm5" || queryLower == "wh1000xm5" || queryLower == "sony xm5") && strings.Contains(prodIDLower, "wh1000xm5") {
 				score += 150
