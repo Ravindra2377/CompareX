@@ -20,10 +20,10 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - name: Compile backend and run authentication checks
-        run: go test . ./securitychecks
-      - name: Vet production and security-check packages
-        run: go vet . ./securitychecks
+      - name: Compile backend and run all unit and intelligence checks
+        run: go test ./...
+      - name: Vet backend packages
+        run: go vet ./...
 
   frontend:
     runs-on: ubuntu-latest

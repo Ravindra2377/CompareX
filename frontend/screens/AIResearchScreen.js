@@ -484,6 +484,12 @@ const AIResearchScreen = ({ navigation, route }) => {
               setCurrentSources(srcs || []);
               setActiveStep(3);
             },
+            onReset: () => {
+              if (isCancelled) return;
+              tokenAccumulatorRef.current = "";
+              setStreamingText("");
+              firstTokenReceived = false;
+            },
             onToken: (tokenChunk) => {
               if (isCancelled) return;
               if (!firstTokenReceived) {

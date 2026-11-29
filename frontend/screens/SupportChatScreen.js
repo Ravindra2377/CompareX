@@ -23,7 +23,7 @@ const SupportChatScreen = ({ navigation }) => {
   const [messages, setMessages] = useState([
     {
       id: "1",
-      text: "Hi there! 👋 I'm BEANS, your CompareZ AI assistant. Ask me anything about finding the best grocery deals!",
+      text: "Hi there! 👋 I'm CompareZ AI, your intelligent shopping, research, and product decision assistant. Ask me anything about specifications, price comparisons, or buying advice!",
       sender: "support",
       time: new Date().toLocaleTimeString([], {
         hour: "2-digit",
@@ -182,7 +182,7 @@ const SupportChatScreen = ({ navigation }) => {
               </View>
               <View>
                 <Text style={[FONTS.uiBodyBold, { color: themeColors.ink, fontSize: 14.5 }]}>
-                  Beans
+                  CompareZ AI
                 </Text>
                 <View style={styles.onlineStatus}>
                   <View style={styles.statusDot} />

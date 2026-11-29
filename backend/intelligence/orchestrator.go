@@ -28,6 +28,7 @@ type OrchestrationRequest struct {
 	UserPreferences     *models.UserPreferencesSQL
 	OnToken             func(string)
 	OnSources           func([]models.Source)
+	OnReset             func()
 }
 
 type groqSynthesisPayload struct {
@@ -41,6 +42,13 @@ type groqSynthesisPayload struct {
 func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationRequest) (models.ResearchResponse, error) {
 	start := time.Now()
 
+	// Immediate cancellation check
+	select {
+	case <-ctx.Done():
+		return models.ResearchResponse{}, ctx.Err()
+	default:
+	}
+
 	// 1. Query Understanding
 	uq := AnalyzeQuery(req.Query, req.Mode)
 
@@ -53,8 +61,9 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 		req.OnSources(searchRes.Sources)
 	}
 
-	log.Printf("[AI Orchestrator] query=%q intent=%s products_resolved=%d search_status=%s",
-		uq.OriginalQuery, uq.Intent, len(res.Products), searchRes.Status)
+	// Privacy-conscious routine logging (avoid logging full query text in routine logs)
+	log.Printf("[AI Orchestrator] query_len=%d intent=%s products_resolved=%d search_status=%s",
+		len(uq.OriginalQuery), uq.Intent, len(res.Products), searchRes.Status)
 
 	// If no API key configured, use authentic database fallback immediately
 	if apiKey == "" {
@@ -69,21 +78,54 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 	var finalResp models.ResearchResponse
 	var aiStatus = "primary_stream"
 	var synthesisSucceeded = false
+	var tokensEmittedInPreviousAttempt = false
 
-	// Helper to attempt streaming from a chosen model
+	// Helper to attempt streaming from a chosen model while safely tracking emitted tokens
 	tryStream := func(modelName string) (groqSynthesisPayload, error) {
-		return callGroqStreaming(ctx, apiKey, modelName, messages, req.OnToken)
+		select {
+		case <-ctx.Done():
+			return groqSynthesisPayload{}, ctx.Err()
+		default:
+		}
+
+		tokensEmittedThisAttempt := 0
+		safeOnToken := func(t string) {
+			tokensEmittedThisAttempt++
+			tokensEmittedInPreviousAttempt = true
+			if req.OnToken != nil {
+				req.OnToken(t)
+			}
+		}
+
+		payload, err := callGroqStreaming(ctx, apiKey, modelName, messages, safeOnToken)
+		if err != nil || !IsResponseValid(payload.Summary, uq.OriginalQuery) {
+			// If we emitted visible tokens before failing, trigger an explicit reset
+			// so the client clears its token buffer before the next attempt runs!
+			if tokensEmittedThisAttempt > 0 && req.OnReset != nil {
+				req.OnReset()
+			}
+			if err == nil {
+				err = fmt.Errorf("response validation failed (off-topic or circular)")
+			}
+			return payload, err
+		}
+		return payload, nil
 	}
 
 	// Helper to attempt non-streaming JSON completion
 	tryJSON := func(modelName string) (groqSynthesisPayload, error) {
+		select {
+		case <-ctx.Done():
+			return groqSynthesisPayload{}, ctx.Err()
+		default:
+		}
 		return callGroqNonStreaming(ctx, apiKey, modelName, messages)
 	}
 
 	// Tier 1: Stream from Primary model (qwen/qwen3.8-27b)
 	primaryModel := GetPrimaryModel()
 	parsed, err := tryStream(primaryModel)
-	if err == nil && IsResponseValid(parsed.Summary) {
+	if err == nil && IsResponseValid(parsed.Summary, uq.OriginalQuery) {
 		synthesisSucceeded = true
 		aiStatus = "primary_stream"
 	} else {
@@ -92,15 +134,20 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 		// Tier 2: Stream from Secondary model (openai/gpt-oss-20b)
 		secondaryModel := GetSecondaryModel()
 		parsed, err = tryStream(secondaryModel)
-		if err == nil && IsResponseValid(parsed.Summary) {
+		if err == nil && IsResponseValid(parsed.Summary, uq.OriginalQuery) {
 			synthesisSucceeded = true
 			aiStatus = "secondary_stream"
 		} else {
 			log.Printf("[AI Orchestrator] Tier 2 failed (model=%s): %v. Attempting Tier 3 non-streaming...", secondaryModel, err)
 
+			// If previous stream attempts emitted partial tokens, clear client accumulator before Tier 3 output
+			if tokensEmittedInPreviousAttempt && req.OnReset != nil {
+				req.OnReset()
+			}
+
 			// Tier 3: Non-streaming JSON completion
 			parsed, err = tryJSON(primaryModel)
-			if err == nil && IsResponseValid(parsed.Summary) {
+			if err == nil && IsResponseValid(parsed.Summary, uq.OriginalQuery) {
 				synthesisSucceeded = true
 				aiStatus = "non_streaming_json"
 				// Emit the full summary token at once if client is listening
@@ -115,14 +162,17 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 
 	// Tier 4: Fallback Engine if all upstream LLM synthesis failed
 	if !synthesisSucceeded {
+		if tokensEmittedInPreviousAttempt && req.OnReset != nil {
+			req.OnReset()
+		}
 		finalResp = BuildAuthenticFallback(uq, res, searchRes.Sources)
 		finalResp.Metadata.AIStatus = "fallback_engine"
 		return finalResp, nil
 	}
 
 	// 5. Post-Synthesis Validation & Sanitization
-	cleanSummary := ValidateAndSanitizeCitations(parsed.Summary, len(searchRes.Sources))
-	cleanFollowUps := SanitizeFollowUpQuestions(parsed.FollowUpQuestions, uq.IsComparison)
+	cleanSummary := ValidateAndSanitizeCitations(parsed.Summary, searchRes.Sources)
+	cleanFollowUps := SanitizeFollowUpQuestions(parsed.FollowUpQuestions, uq.IsComparison, uq.Category)
 
 	var limitations []string
 	if searchRes.Status != "success" {
@@ -176,8 +226,8 @@ func buildPromptMessages(uq UnderstoodQuery, res ResolutionResult, sr SearchResu
 
 	if uq.IsComparison {
 		sb.WriteString("TASK: Comprehensive Side-by-Side Product Comparison.\n")
-		sb.WriteString("1. Outline key architectural differences across Display, Refresh Rate, Processor, Cameras, Battery, and Operating System.\n")
-		sb.WriteString("2. Provide clear, honest buying guidance: specify exactly who should choose Product A, and who should choose Product B.\n")
+		sb.WriteString("1. Outline key architectural differences across the most relevant category attributes.\n")
+		sb.WriteString("2. Provide clear, honest buying guidance: specify who should choose Product A, and who should choose Product B.\n")
 		sb.WriteString("3. Highlight real-world trade-offs without generic filler.\n\n")
 	}
 
@@ -192,7 +242,7 @@ func buildPromptMessages(uq UnderstoodQuery, res ResolutionResult, sr SearchResu
 		for _, s := range sr.Sources {
 			sb.WriteString(fmt.Sprintf("[%d] %s (%s)\n%s\n\n", s.Number, s.Title, s.Domain, s.Snippet))
 		}
-		sb.WriteString("Use [N] citations strictly referencing the source numbers above.\n\n")
+		sb.WriteString("Use [N] citations strictly referencing the source numbers above when asserting facts found in the snippets.\n\n")
 	}
 
 	if req.UserPreferences != nil {
@@ -337,7 +387,6 @@ func callGroqStreaming(ctx context.Context, apiKey, model string, messages []map
 
 	var parsed groqSynthesisPayload
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		// If JSON parsing of streaming output fails, check if summary was extracted directly
 		if extractor != nil && extractor.extractedSummary.Len() > 80 {
 			return groqSynthesisPayload{
 				Summary: extractor.extractedSummary.String(),
@@ -378,10 +427,10 @@ func callGroqNonStreaming(ctx context.Context, apiKey, model string, messages []
 
 	if resp.StatusCode != http.StatusOK {
 		respBytes, _ := io.ReadAll(resp.Body)
-		return groqSynthesisPayload{}, fmt.Errorf("non-streaming upstream error %d: %s", resp.StatusCode, string(respBytes))
+		return groqSynthesisPayload{}, fmt.Errorf("upstream error %d: %s", resp.StatusCode, string(respBytes))
 	}
 
-	var chatResp struct {
+	var res struct {
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -389,15 +438,24 @@ func callGroqNonStreaming(ctx context.Context, apiKey, model string, messages []
 		} `json:"choices"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&chatResp); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		return groqSynthesisPayload{}, err
 	}
-	if len(chatResp.Choices) == 0 {
-		return groqSynthesisPayload{}, fmt.Errorf("empty choices from non-streaming API")
+
+	if len(res.Choices) == 0 {
+		return groqSynthesisPayload{}, fmt.Errorf("no choices returned by model")
+	}
+
+	raw := strings.TrimSpace(res.Choices[0].Message.Content)
+	if idx := strings.Index(raw, "{"); idx >= 0 {
+		raw = raw[idx:]
+	}
+	if idx := strings.LastIndex(raw, "}"); idx >= 0 && idx < len(raw) {
+		raw = raw[:idx+1]
 	}
 
 	var parsed groqSynthesisPayload
-	if err := json.Unmarshal([]byte(chatResp.Choices[0].Message.Content), &parsed); err != nil {
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return groqSynthesisPayload{}, err
 	}
 
@@ -406,10 +464,9 @@ func callGroqNonStreaming(ctx context.Context, apiKey, model string, messages []
 
 type summaryExtractor struct {
 	onToken          func(string)
-	inSummaryValue   bool
-	escaped          bool
-	summaryKeyBuf    string
-	afterColon       bool
+	state            int // 0: looking for "summary", 1: looking for ':', 2: looking for opening quote, 3: streaming string content, 4: done
+	inEscape         bool
+	unicodeBuf       []byte
 	extractedSummary strings.Builder
 }
 
@@ -417,53 +474,66 @@ func newSummaryExtractor(onToken func(string)) *summaryExtractor {
 	return &summaryExtractor{onToken: onToken}
 }
 
-func (e *summaryExtractor) feed(delta string) {
-	for _, ch := range delta {
-		c := string(ch)
-		if e.inSummaryValue {
-			if e.escaped {
-				var unescaped string
-				switch c {
-				case "n":
-					unescaped = "\n"
-				case "t":
-					unescaped = "\t"
-				case "r":
-					unescaped = "\r"
-				case `"`:
-					unescaped = `"`
-				case `\`:
-					unescaped = `\`
+func (s *summaryExtractor) feed(chunk string) {
+	for i := 0; i < len(chunk); i++ {
+		b := chunk[i]
+		switch s.state {
+		case 0:
+			s.extractedSummary.WriteByte(b)
+			if strings.Contains(s.extractedSummary.String(), `"summary"`) {
+				s.extractedSummary.Reset()
+				s.state = 1
+			}
+		case 1:
+			if b == ':' {
+				s.state = 2
+			}
+		case 2:
+			if b == '"' {
+				s.state = 3
+			}
+		case 3:
+			if s.inEscape {
+				s.inEscape = false
+				switch b {
+				case 'n':
+					s.emit("\n")
+				case 't':
+					s.emit("\t")
+				case 'r':
+					// ignore
+				case '"':
+					s.emit(`"`)
+				case '\\':
+					s.emit(`\`)
+				case '/':
+					s.emit("/")
 				default:
-					unescaped = `\` + c
+					s.emit(string(b))
 				}
-				e.extractedSummary.WriteString(unescaped)
-				if e.onToken != nil {
-					e.onToken(unescaped)
-				}
-				e.escaped = false
-			} else if c == `\` {
-				e.escaped = true
-			} else if c == `"` {
-				e.inSummaryValue = false
-			} else {
-				e.extractedSummary.WriteString(c)
-				if e.onToken != nil {
-					e.onToken(c)
-				}
+				continue
 			}
-		} else if !e.afterColon {
-			e.summaryKeyBuf += c
-			if len(e.summaryKeyBuf) > 12 {
-				e.summaryKeyBuf = e.summaryKeyBuf[len(e.summaryKeyBuf)-12:]
+
+			if b == '\\' {
+				s.inEscape = true
+				continue
 			}
-			if strings.Contains(e.summaryKeyBuf, `"summary"`) {
-				e.afterColon = true
+
+			if b == '"' {
+				s.state = 4
+				continue
 			}
-		} else {
-			if c == `"` {
-				e.inSummaryValue = true
-			}
+
+			s.emit(string(b))
+		case 4:
+			// Summary closed
 		}
+	}
+}
+
+func (s *summaryExtractor) emit(str string) {
+	s.extractedSummary.WriteString(str)
+	if s.onToken != nil {
+		s.onToken(str)
 	}
 }

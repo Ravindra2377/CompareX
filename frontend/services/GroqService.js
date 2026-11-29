@@ -431,7 +431,7 @@ RULES:
     callbacks = {},
     signal = null
   ) {
-    const { onIntent, onSources, onDone, onToken, onError } = callbacks;
+    const { onIntent, onSources, onDone, onToken, onError, onReset } = callbacks;
     const isCommercial =
       mode === "compare" ||
       mode === "shopping" ||
@@ -476,6 +476,11 @@ RULES:
       let parsedDoneResult = null;
 
       const handleEvent = (event, data) => {
+        if (event === "reset") {
+          receivedTokens = false;
+          if (onReset) onReset();
+          return;
+        }
         if (!data) return;
         try {
           const parsed = JSON.parse(data);

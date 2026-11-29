@@ -418,11 +418,27 @@ func AIResearch(c echo.Context) error {
 	// 3. Classify intent: direct_answer, calculation, shopping, or web_search
 	intent := ClassifyQueryIntent(query, mode)
 
-	// 4. Redis Cache Check (isolated generic synthesis only; multi-turn and saved conversations are strictly isolated)
+	// 4. Client key & User preferences lookup (matching user: prefix used by Discover)
+	clientKey := getClientKey(c)
+	var userPrefs *models.UserPreferencesSQL
+	aiMemoryEnabled := true
+	if database.GormDB != nil {
+		var p models.UserPreferencesSQL
+		if err := database.GormDB.Where("user_id = ?", clientKey).First(&p).Error; err == nil {
+			userPrefs = &p
+			if !p.AIMemoryEnabled {
+				aiMemoryEnabled = false
+			}
+		}
+	}
+
+	isPersonalized := userPrefs != nil && (userPrefs.SpendingHabit != "" || userPrefs.PreferredBrands != "")
+
+	// 5. Redis Cache Check (only for non-personalized, non-multi-turn generic queries)
 	ctx := c.Request().Context()
 	cacheKey := fmt.Sprintf("ai_research:%s:%s:%x", locDetails.City, locDetails.Pincode, sha256.Sum256([]byte(query+":"+mode)))
 
-	if database.RedisClient != nil && len(req.History) == 0 && req.ConversationID == 0 {
+	if database.RedisClient != nil && len(req.History) == 0 && req.ConversationID == 0 && !isPersonalized {
 		if cached, err := database.RedisClient.Get(ctx, cacheKey).Result(); err == nil && cached != "" {
 			var cachedData CachedResearchSynthesis
 			if err := json.Unmarshal([]byte(cached), &cachedData); err == nil {
@@ -438,7 +454,7 @@ func AIResearch(c echo.Context) error {
 					Intent:            string(intent),
 				}
 
-				if isAuth && database.GormDB != nil {
+				if isAuth && database.GormDB != nil && aiMemoryEnabled {
 					persistConversationTurn(userID, req.ConversationID, query, mode, &resp)
 				}
 
@@ -448,16 +464,22 @@ func AIResearch(c echo.Context) error {
 		}
 	}
 
-	// 5. Synthesize Grounded Research based on classified Intent
-	resp := synthesizeGroundedResearch(ctx, query, mode, locDetails, intent, req.History, req.ConversationID, userID, isAuth)
+	// If user disabled AI memory, discard client history
+	effectiveHistory := req.History
+	if !aiMemoryEnabled {
+		effectiveHistory = nil
+	}
 
-	// 6. Persist to PostgreSQL if authenticated and GORM is configured
-	if isAuth && database.GormDB != nil {
+	// 6. Synthesize Grounded Research based on classified Intent
+	resp := synthesizeGroundedResearch(ctx, query, mode, locDetails, intent, effectiveHistory, req.ConversationID, userID, isAuth)
+
+	// 7. Persist to PostgreSQL if authenticated, GORM configured, and AI memory enabled
+	if isAuth && database.GormDB != nil && aiMemoryEnabled {
 		persistConversationTurn(userID, req.ConversationID, query, mode, &resp)
 	}
 
-	// 7. Cache isolated synthesis in Redis for 10 minutes (only for independent fresh queries; never cache personalized conversations)
-	if database.RedisClient != nil && len(req.History) == 0 && req.ConversationID == 0 {
+	// 8. Cache isolated synthesis in Redis for 10 minutes (strictly generic queries only, never personalized)
+	if database.RedisClient != nil && len(req.History) == 0 && req.ConversationID == 0 && !isPersonalized {
 		cachedData := CachedResearchSynthesis{
 			Summary:           resp.Summary,
 			KeyTakeaways:      resp.KeyTakeaways,
@@ -611,12 +633,21 @@ func AIResearchStream(c echo.Context) error {
 	}
 
 	// ── ROUTE 3 & 4: AI Reliability Engine Orchestration ──
+	clientKey := getClientKey(c)
 	var userPrefs *models.UserPreferencesSQL
-	if isAuth && database.GormDB != nil {
+	aiMemoryEnabled := true
+	if database.GormDB != nil {
 		var p models.UserPreferencesSQL
-		if err := database.GormDB.Where("user_id = ?", userID).First(&p).Error; err == nil {
+		if err := database.GormDB.Where("user_id = ?", clientKey).First(&p).Error; err == nil {
 			userPrefs = &p
+			if !p.AIMemoryEnabled {
+				aiMemoryEnabled = false
+			}
 		}
+	}
+
+	if !aiMemoryEnabled {
+		conversationHistory = nil
 	}
 
 	orchReq := intelligence.OrchestrationRequest{
@@ -638,6 +669,10 @@ func AIResearchStream(c echo.Context) error {
 				c.Response().Flush()
 			}
 		},
+		OnReset: func() {
+			fmt.Fprintf(c.Response(), "event: reset\ndata: {}\n\n")
+			c.Response().Flush()
+		},
 	}
 
 	resp, orchErr := intelligence.ExecuteOrchestration(ctx, apiKey, orchReq)
@@ -648,8 +683,8 @@ func AIResearchStream(c echo.Context) error {
 	resp.Mode = mode
 	resp.Intent = string(intent)
 
-	// Persist conversation turn for authenticated users
-	if isAuth && database.GormDB != nil {
+	// Persist conversation turn for authenticated users (only if AI memory is enabled)
+	if isAuth && database.GormDB != nil && aiMemoryEnabled {
 		persistConversationTurn(userID, req.ConversationID, query, mode, &resp)
 	}
 
@@ -999,7 +1034,11 @@ func synthesizeGroundedResearch(
 	var userPrefs *models.UserPreferencesSQL
 	if isAuth && database.GormDB != nil {
 		var p models.UserPreferencesSQL
-		if err := database.GormDB.Where("user_id = ?", userID).First(&p).Error; err == nil {
+		lookupKey := userID
+		if !strings.HasPrefix(lookupKey, "user:") {
+			lookupKey = "user:" + lookupKey
+		}
+		if err := database.GormDB.Where("user_id = ? OR user_id = ?", lookupKey, userID).First(&p).Error; err == nil {
 			userPrefs = &p
 		}
 	}
