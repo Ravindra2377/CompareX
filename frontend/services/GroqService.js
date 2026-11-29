@@ -119,6 +119,9 @@ function formatResearchData(data, query, context, isCommercial) {
     intent: data.intent || "all",
     summary: data.summary,
     keyTakeaways: data.key_takeaways || [],
+    detailedEvidence: data.detailed_evidence || data.detailedEvidence || "",
+    verifiedProducts: data.verified_products || data.verifiedProducts || [],
+    metadata: data.metadata || null,
     sources: (data.sources || []).map((s, idx) => ({
       id: s.number || idx + 1,
       title: s.title,

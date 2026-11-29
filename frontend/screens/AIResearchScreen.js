@@ -501,9 +501,12 @@ const AIResearchScreen = ({ navigation, route }) => {
           controller.signal
         );
 
-        // Budget extraction & product intelligence fallback
+        // Budget extraction & product intelligence fallback (only if backend did not already resolve verified products)
         const { budgetMin, budgetMax, category, cleanQuery } = extractBudgetAndCategory(promptText);
-        if (budgetMax || budgetMin || category || activeMode === "shopping" || activeMode === "compare") {
+        if (
+          (!result.verifiedProducts || result.verifiedProducts.length === 0) &&
+          (budgetMax || budgetMin || category || activeMode === "shopping" || activeMode === "compare")
+        ) {
           try {
             const discovered = await ProductIntelligenceService.discoverProducts({
               query: cleanQuery || promptText,
@@ -921,6 +924,16 @@ const AIResearchScreen = ({ navigation, route }) => {
                     if (src && src.url) openSourceUrl(src.url);
                   }}
                 />
+
+                {/* Reliability & Verification Limitations Notice */}
+                {aiData.metadata?.limitations && aiData.metadata.limitations.length > 0 && (
+                  <View style={[styles.limitationNotice, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}>
+                    <Ionicons name="information-circle-outline" size={14} color={themeColors.inkSoft} style={{ marginTop: 1 }} />
+                    <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.inkSoft, marginLeft: 6, flex: 1, lineHeight: 18 }]}>
+                      {aiData.metadata.limitations.join(" ")}
+                    </Text>
+                  </View>
+                )}
 
                 {/* Key Takeaways */}
                 {aiData.keyTakeaways && aiData.keyTakeaways.length > 0 && (
@@ -2140,6 +2153,15 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 8,
     borderWidth: 1,
+  },
+  limitationNotice: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 10,
+    marginBottom: 6,
   },
 });
 

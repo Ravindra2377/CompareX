@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"comparez/database"
+	"comparez/intelligence"
 	"comparez/models"
-	"comparez/search"
 
 	"github.com/labstack/echo/v4"
 )
@@ -353,41 +353,11 @@ func AITranscribe(c echo.Context) error {
 
 // ─── AI Research & Multi-Source Orchestration ───────────────────────────────
 
-type ResearchRequest struct {
-	Query          string              `json:"query"`
-	Mode           string              `json:"mode"` // "all", "research", "compare", "buying"
-	ConversationID uint                `json:"conversation_id,omitempty"`
-	Location       string              `json:"location,omitempty"`
-	Pincode        string              `json:"pincode,omitempty"`
-	Latitude       float64             `json:"latitude,omitempty"`
-	Longitude      float64             `json:"longitude,omitempty"`
-	History        []map[string]string `json:"history,omitempty"`
-}
+type ResearchRequest = models.ResearchRequest
+type ResearchResponse = models.ResearchResponse
+type CachedResearchSynthesis = models.CachedResearchSynthesis
+type ExecutionMetadata = models.ExecutionMetadata
 
-type ResearchResponse struct {
-	ConversationID    uint                            `json:"conversation_id"`
-	MessageID         uint                            `json:"message_id"`
-	Query             string                          `json:"query"`
-	Summary           string                          `json:"summary"`
-	KeyTakeaways      []string                        `json:"key_takeaways"`
-	DetailedEvidence  string                          `json:"detailed_evidence"`
-	Sources           []models.Source                 `json:"sources"`
-	Comparison        *models.ProductComparisonRecord `json:"comparison,omitempty"`
-	FollowUpQuestions []string                        `json:"follow_up_questions"`
-	Mode              string                          `json:"mode"`
-	Intent            string                          `json:"intent"`
-}
-
-// CachedResearchSynthesis caches purely reusable synthesis, isolating user-specific conversation IDs.
-type CachedResearchSynthesis struct {
-	Summary           string                          `json:"summary"`
-	KeyTakeaways      []string                        `json:"key_takeaways"`
-	DetailedEvidence  string                          `json:"detailed_evidence"`
-	Sources           []models.Source                 `json:"sources"`
-	Comparison        *models.ProductComparisonRecord `json:"comparison,omitempty"`
-	FollowUpQuestions []string                        `json:"follow_up_questions"`
-	Intent            string                          `json:"intent"`
-}
 
 // AIResearch handles multi-source conversational research with intelligent intent routing.
 // POST /ai/research
@@ -640,46 +610,43 @@ func AIResearchStream(c echo.Context) error {
 		}
 	}
 
-	// ── ROUTE 3 & 4: Web Search / Shopping / General — real-time Groq streaming ──
-	// Fetch sources before LLM streaming so the UI can show them alongside tokens
-	var sources []models.Source
-	if (intent == IntentWebSearch || intent == IntentShopping) && apiKey != "" {
-		if retrieved, err := search.SearchWeb(ctx, query, 4); err == nil && retrieved != nil {
-			sources = retrieved
+	// ── ROUTE 3 & 4: AI Reliability Engine Orchestration ──
+	var userPrefs *models.UserPreferencesSQL
+	if isAuth && database.GormDB != nil {
+		var p models.UserPreferencesSQL
+		if err := database.GormDB.Where("user_id = ?", userID).First(&p).Error; err == nil {
+			userPrefs = &p
 		}
 	}
 
-	// Send step 2: Sources (may be empty for direct/calc — handled above)
-	if sourcesJSON, err := json.Marshal(sources); err == nil {
-		fmt.Fprintf(c.Response(), "event: sources\ndata: %s\n\n", sourcesJSON)
-		c.Response().Flush()
-	}
-
-	// Stream tokens from Groq — only the `summary` field content is forwarded to the client.
-	// The JSON envelope ({"summary":...,"key_takeaways":...}) is stripped by extractSummaryTokens.
-	var resp ResearchResponse
-	if apiKey != "" {
-		streamedSummary, llmErr := streamGroqSummary(ctx, apiKey, query, mode, locDetails, sources, conversationHistory, func(summaryToken string) {
+	orchReq := intelligence.OrchestrationRequest{
+		Query:               query,
+		Mode:                mode,
+		Location:            locDetails.City,
+		Pincode:             locDetails.Pincode,
+		ConversationHistory: conversationHistory,
+		UserPreferences:     userPrefs,
+		OnToken: func(summaryToken string) {
 			if tokenData, mErr := json.Marshal(map[string]string{"t": summaryToken}); mErr == nil {
 				fmt.Fprintf(c.Response(), "event: token\ndata: %s\n\n", tokenData)
 				c.Response().Flush()
 			}
-		})
-		if llmErr == nil && streamedSummary.Summary != "" {
-			streamedSummary.Summary = validateAndSanitizeCitations(streamedSummary.Summary, len(sources))
-			streamedSummary.Sources = sources
-			streamedSummary.Query = query
-			streamedSummary.Mode = mode
-			streamedSummary.Intent = string(intent)
-			resp = streamedSummary
-		} else {
-			resp = buildDeterministicGroundedResponse(query, mode, locDetails, sources, nil)
-			resp.Intent = string(intent)
-		}
-	} else {
-		resp = buildDeterministicGroundedResponse(query, mode, locDetails, sources, nil)
-		resp.Intent = string(intent)
+		},
+		OnSources: func(sources []models.Source) {
+			if sourcesJSON, err := json.Marshal(sources); err == nil {
+				fmt.Fprintf(c.Response(), "event: sources\ndata: %s\n\n", sourcesJSON)
+				c.Response().Flush()
+			}
+		},
 	}
+
+	resp, orchErr := intelligence.ExecuteOrchestration(ctx, apiKey, orchReq)
+	if orchErr != nil {
+		log.Printf("[AIResearchStream] Orchestration error: %v", orchErr)
+	}
+	resp.Query = query
+	resp.Mode = mode
+	resp.Intent = string(intent)
 
 	// Persist conversation turn for authenticated users
 	if isAuth && database.GormDB != nil {
@@ -1028,36 +995,32 @@ func synthesizeGroundedResearch(
 		}
 	}
 
-	// ── ROUTE 3 & 4: Universal Product & Web Intelligence Retrieval ───────────
-	var sources []models.Source
-	var comparison *models.ProductComparisonRecord
-
-	if intent == IntentWebSearch || intent == IntentShopping {
-		retrievedSources, err := search.SearchWeb(ctx, query, 4)
-		if err == nil && retrievedSources != nil {
-			sources = retrievedSources
+	// ── ROUTE 3 & 4: Universal Product & Web Intelligence Retrieval (AI Reliability Engine) ──
+	var userPrefs *models.UserPreferencesSQL
+	if isAuth && database.GormDB != nil {
+		var p models.UserPreferencesSQL
+		if err := database.GormDB.Where("user_id = ?", userID).First(&p).Error; err == nil {
+			userPrefs = &p
 		}
 	}
 
-	// Grounded synthesis using retrieved real sources
-	if apiKey != "" {
-		llmResp, llmErr := synthesizeViaGroq(ctx, apiKey, query, mode, loc, sources, comparison, conversationHistory)
-		if llmErr == nil && llmResp.Summary != "" {
-			llmResp.Summary = validateAndSanitizeCitations(llmResp.Summary, len(sources))
-			llmResp.DetailedEvidence = validateAndSanitizeCitations(llmResp.DetailedEvidence, len(sources))
-			llmResp.Sources = sources
-			llmResp.Comparison = comparison
-			llmResp.Query = query
-			llmResp.Mode = mode
-			llmResp.Intent = string(intent)
-			return llmResp
-		}
+	orchReq := intelligence.OrchestrationRequest{
+		Query:               query,
+		Mode:                mode,
+		Location:            loc.City,
+		Pincode:             loc.Pincode,
+		ConversationHistory: conversationHistory,
+		UserPreferences:     userPrefs,
 	}
 
-	// Deterministic fallback grounded on retrieved evidence without hallucinations
-	fallback := buildDeterministicGroundedResponse(query, mode, loc, sources, comparison)
-	fallback.Intent = string(intent)
-	return fallback
+	resp, orchErr := intelligence.ExecuteOrchestration(ctx, apiKey, orchReq)
+	if orchErr != nil {
+		log.Printf("[synthesizeGroundedResearch] Orchestration error: %v", orchErr)
+	}
+	resp.Query = query
+	resp.Mode = mode
+	resp.Intent = string(intent)
+	return resp
 }
 
 type groqSynthesisJSON struct {
@@ -1307,48 +1270,11 @@ func buildDeterministicGroundedResponse(
 	sources []models.Source,
 	comparison *models.ProductComparisonRecord,
 ) ResearchResponse {
-	var summary strings.Builder
-	var evidence strings.Builder
-	var takeaways []string
-
-	if len(sources) > 0 {
-		summary.WriteString(fmt.Sprintf("Research for '%s' synthesized from %d verified web sources.", query, len(sources)))
-		for _, s := range sources {
-			if s.Snippet != "" {
-				evidence.WriteString(fmt.Sprintf("- [%d] %s: %s\n", s.Number, s.Domain, s.Snippet))
-			}
-		}
-		takeaways = append(takeaways, fmt.Sprintf("Retrieved live intelligence from %s [1].", sources[0].Domain))
-		if len(sources) > 1 {
-			takeaways = append(takeaways, fmt.Sprintf("Cross-referenced with findings from %s [2].", sources[1].Domain))
-		}
-	} else {
-		summary.WriteString(fmt.Sprintf("Direct research synthesis for '%s'. Live web search returned no immediate external matches.", query))
-		takeaways = append(takeaways, "No external verified sources returned for this specific search.")
-	}
-
-	if comparison != nil {
-		takeaways = append(takeaways, fmt.Sprintf("Verified product details: %s.", comparison.Query))
-	} else if ClassifyQueryIntent(query, mode) == IntentShopping {
-		takeaways = append(takeaways, "Check official product specifications or authorized merchant listings for current availability.")
-	}
-
-	followUps := []string{
-		"Compare product specifications",
-		"Show me alternative products",
-		"Analyze pros and cons",
-	}
-
-	return ResearchResponse{
-		Query:             query,
-		Summary:           summary.String(),
-		KeyTakeaways:      takeaways,
-		DetailedEvidence:  evidence.String(),
-		Sources:           sources,
-		Comparison:        comparison,
-		FollowUpQuestions: followUps,
-		Mode:              mode,
-	}
+	uq := intelligence.AnalyzeQuery(query, mode)
+	res := intelligence.ResolveProducts(uq)
+	resp := intelligence.BuildAuthenticFallback(uq, res, sources)
+	resp.Comparison = comparison
+	return resp
 }
 
 func persistConversationTurn(userID string, conversationID uint, query, mode string, resp *ResearchResponse) {
