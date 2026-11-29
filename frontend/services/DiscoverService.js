@@ -5,6 +5,7 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../config/api";
+import { secureStorage } from "./secureStorage";
 
 export const DISCOVER_TABS = [
   { id: "for_you", label: "For You" },
@@ -30,12 +31,33 @@ async function getDeviceId() {
   }
 }
 
-async function getBookmarksStorageKey() {
+async function getAccountStorageKey(prefix) {
+  try {
+    const rawUser = await secureStorage.getItem("userData");
+    if (rawUser) {
+      const user = JSON.parse(rawUser);
+      const uid = user?.id || user?.email || user?.userId;
+      if (uid) return `${prefix}_user_${uid}`;
+    }
+  } catch {}
   const devId = await getDeviceId();
-  return `@comparez_discover_bookmarks_${devId}`;
+  return `${prefix}_dev_${devId}`;
 }
 
-const PREFERENCES_STORAGE_KEY = "@comparez_discover_preferences_v1";
+async function getAuthHeaders() {
+  const devId = await getDeviceId();
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Device-ID": devId,
+  };
+  try {
+    const token = await secureStorage.getItem("userToken");
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+  } catch {}
+  return headers;
+}
 
 export const FALLBACK_DISCOVER_FEED = {
   today_intelligence: {
@@ -171,17 +193,17 @@ export const FALLBACK_DISCOVER_FEED = {
 
 const DiscoverService = {
   /**
-   * Retrieves Discover feed by category with client device isolation.
+   * Retrieves Discover feed by category with client and account isolation.
    */
   async getDiscoverFeed(category = "for_you") {
     try {
-      const devId = await getDeviceId();
+      const headers = await getAuthHeaders();
       const resp = await fetch(`${API_URL}/ai/discover/feed?category=${encodeURIComponent(category)}`, {
-        headers: { "X-Device-ID": devId },
+        headers,
       });
       if (resp.ok) {
         const data = await resp.json();
-        if (data && (data.today_intelligence || data.comparison_of_the_day)) {
+        if (data && (data.today_intelligence || data.comparison_of_the_day || data.buying_guides?.length)) {
           return data;
         }
       }
@@ -223,9 +245,9 @@ const DiscoverService = {
   async getArticle(id) {
     if (!id) return null;
     try {
-      const devId = await getDeviceId();
+      const headers = await getAuthHeaders();
       const resp = await fetch(`${API_URL}/ai/discover/article/${id}`, {
-        headers: { "X-Device-ID": devId },
+        headers,
       });
       if (resp.ok) {
         return await resp.json();
@@ -248,12 +270,12 @@ const DiscoverService = {
   },
 
   /**
-   * Checks if an article is bookmarked locally with client isolation.
+   * Checks if an article is bookmarked locally with account isolation.
    */
   async isArticleBookmarked(articleId) {
     if (!articleId) return false;
     try {
-      const key = await getBookmarksStorageKey();
+      const key = await getAccountStorageKey("@comparez_discover_bookmarks");
       const raw = await AsyncStorage.getItem(key);
       const list = raw ? JSON.parse(raw) : [];
       return list.includes(articleId);
@@ -268,7 +290,7 @@ const DiscoverService = {
   async toggleBookmark(articleId) {
     if (!articleId) return false;
     try {
-      const key = await getBookmarksStorageKey();
+      const key = await getAccountStorageKey("@comparez_discover_bookmarks");
       const raw = await AsyncStorage.getItem(key);
       let list = raw ? JSON.parse(raw) : [];
       let newState = false;
@@ -283,12 +305,12 @@ const DiscoverService = {
 
       await AsyncStorage.setItem(key, JSON.stringify(list));
 
-      // Attempt remote sync with device isolation
+      // Authoritative remote sync with account auth headers
       try {
-        const devId = await getDeviceId();
+        const headers = await getAuthHeaders();
         fetch(`${API_URL}/ai/discover/article/${articleId}/bookmark`, {
           method: "POST",
-          headers: { "X-Device-ID": devId },
+          headers,
         });
       } catch {}
 
@@ -299,11 +321,27 @@ const DiscoverService = {
   },
 
   /**
-   * Gets list of all bookmarked article IDs for current device.
+   * Gets list of all bookmarked article IDs for current user/device.
+   * Syncs from PostgreSQL authoritative state when online.
    */
   async getBookmarks() {
+    const key = await getAccountStorageKey("@comparez_discover_bookmarks");
+
+    // 1. Check authoritative backend state
     try {
-      const key = await getBookmarksStorageKey();
+      const headers = await getAuthHeaders();
+      const resp = await fetch(`${API_URL}/ai/discover/bookmarks`, { headers });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && Array.isArray(data.bookmarks)) {
+          await AsyncStorage.setItem(key, JSON.stringify(data.bookmarks));
+          return data.bookmarks;
+        }
+      }
+    } catch {}
+
+    // 2. Fallback to account-isolated local storage
+    try {
       const raw = await AsyncStorage.getItem(key);
       return raw ? JSON.parse(raw) : [];
     } catch {
@@ -316,14 +354,13 @@ const DiscoverService = {
    */
   async savePreferences(preferences) {
     try {
-      await AsyncStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
-      const devId = await getDeviceId();
+      const key = await getAccountStorageKey("@comparez_discover_preferences");
+      await AsyncStorage.setItem(key, JSON.stringify(preferences));
+
+      const headers = await getAuthHeaders();
       await fetch(`${API_URL}/ai/discover/preferences`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Device-ID": devId,
-        },
+        headers,
         body: JSON.stringify(preferences),
       });
       return true;
@@ -336,16 +373,52 @@ const DiscoverService = {
    * Retrieves saved consumer preferences.
    */
   async getPreferences() {
+    const key = await getAccountStorageKey("@comparez_discover_preferences");
     try {
-      const raw = await AsyncStorage.getItem(PREFERENCES_STORAGE_KEY);
+      const headers = await getAuthHeaders();
+      const resp = await fetch(`${API_URL}/ai/discover/preferences`, { headers });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.success) {
+          const prefs = {
+            interests: data.interests || ["tech", "auto", "lifestyle"],
+            spending_habit: data.spending_habit || "value_for_money",
+            preferred_brands: data.preferred_brands || [],
+            ai_memory_enabled: data.ai_memory_enabled !== false,
+          };
+          await AsyncStorage.setItem(key, JSON.stringify(prefs));
+          return prefs;
+        }
+      }
+    } catch {}
+
+    try {
+      const raw = await AsyncStorage.getItem(key);
       if (raw) return JSON.parse(raw);
     } catch {}
+
     return {
       interests: ["tech", "auto", "lifestyle"],
       spending_habit: "value_for_money",
       preferred_brands: [],
       ai_memory_enabled: true,
     };
+  },
+
+  /**
+   * Refreshes Discover feed on demand.
+   */
+  async refreshFeed() {
+    try {
+      const headers = await getAuthHeaders();
+      const resp = await fetch(`${API_URL}/ai/discover/refresh`, {
+        method: "POST",
+        headers,
+      });
+      return resp.ok;
+    } catch {
+      return false;
+    }
   },
 };
 

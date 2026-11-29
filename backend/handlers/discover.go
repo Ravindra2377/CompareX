@@ -1,13 +1,11 @@
 package handlers
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -33,6 +31,16 @@ type cachedFeed struct {
 	expiresAt time.Time
 }
 
+type articleDataPayload struct {
+	Highlights           []string                 `json:"highlights,omitempty"`
+	Sections             []models.ArticleSection `json:"sections,omitempty"`
+	ComparisonProductIDs []string                 `json:"comparison_product_ids,omitempty"`
+	ComparisonLeftName   string                   `json:"comparison_left_name,omitempty"`
+	ComparisonLeftImage  string                   `json:"comparison_left_image,omitempty"`
+	ComparisonRightName  string                   `json:"comparison_right_name,omitempty"`
+	ComparisonRightImage string                   `json:"comparison_right_image,omitempty"`
+}
+
 func init() {
 	initDiscoverContent()
 }
@@ -50,6 +58,102 @@ func getClientKey(c echo.Context) string {
 	ua := c.Request().UserAgent()
 	h := sha256.Sum256([]byte(ip + ":" + ua))
 	return "guest:" + hex.EncodeToString(h[:8])
+}
+
+// normalizeTopic standardizes categories and user interests for accurate preference matching.
+func normalizeTopic(t string) string {
+	clean := strings.ToLower(strings.TrimSpace(t))
+	switch clean {
+	case "tech", "technology", "electronics", "phones", "gadgets":
+		return "tech"
+	case "auto", "automotive", "cars", "ev":
+		return "auto"
+	case "audio", "sound", "headphones", "earphones", "speakers":
+		return "audio"
+	case "lifestyle", "fashion", "fitness", "appliances", "home":
+		return "lifestyle"
+	default:
+		return clean
+	}
+}
+
+// loadArticlesFromDB reads persisted Discover articles from PostgreSQL if available.
+func loadArticlesFromDB() []models.DiscoverArticle {
+	if database.GormDB == nil {
+		return nil
+	}
+	var sqlArticles []models.DiscoverArticleSQL
+	if err := database.GormDB.Order("created_at desc").Find(&sqlArticles).Error; err != nil || len(sqlArticles) == 0 {
+		return nil
+	}
+
+	var res []models.DiscoverArticle
+	for _, sqlA := range sqlArticles {
+		a := models.DiscoverArticle{
+			ID:                sqlA.ID,
+			Category:          sqlA.Category,
+			Type:              sqlA.Type,
+			Tag:               sqlA.Tag,
+			Title:             sqlA.Title,
+			Subtitle:          sqlA.Subtitle,
+			HeroImage:         sqlA.HeroImage,
+			SourceDomain:      sqlA.SourceDomain,
+			SourceURL:         sqlA.SourceURL,
+			EstimatedReadTime: sqlA.EstimatedReadTime,
+			AIResearchPrompt:  sqlA.AIResearchPrompt,
+			PublishedAt:       sqlA.PublishedAt,
+		}
+		if sqlA.DataJSON != "" {
+			var payload articleDataPayload
+			if err := json.Unmarshal([]byte(sqlA.DataJSON), &payload); err == nil {
+				a.Highlights = payload.Highlights
+				a.Sections = payload.Sections
+				a.ComparisonProductIDs = payload.ComparisonProductIDs
+				a.ComparisonLeftName = payload.ComparisonLeftName
+				a.ComparisonLeftImage = payload.ComparisonLeftImage
+				a.ComparisonRightName = payload.ComparisonRightName
+				a.ComparisonRightImage = payload.ComparisonRightImage
+			}
+		}
+		res = append(res, a)
+	}
+	return res
+}
+
+// syncArticlesToDB persists discover articles into PostgreSQL.
+func syncArticlesToDB(articles []models.DiscoverArticle) {
+	if database.GormDB == nil {
+		return
+	}
+	for _, a := range articles {
+		payload := articleDataPayload{
+			Highlights:           a.Highlights,
+			Sections:             a.Sections,
+			ComparisonProductIDs: a.ComparisonProductIDs,
+			ComparisonLeftName:   a.ComparisonLeftName,
+			ComparisonLeftImage:  a.ComparisonLeftImage,
+			ComparisonRightName:  a.ComparisonRightName,
+			ComparisonRightImage: a.ComparisonRightImage,
+		}
+		dataBytes, _ := json.Marshal(payload)
+		sqlA := models.DiscoverArticleSQL{
+			ID:                a.ID,
+			Category:          a.Category,
+			Type:              a.Type,
+			Tag:               a.Tag,
+			Title:             a.Title,
+			Subtitle:          a.Subtitle,
+			HeroImage:         a.HeroImage,
+			SourceDomain:      a.SourceDomain,
+			SourceURL:         a.SourceURL,
+			EstimatedReadTime: a.EstimatedReadTime,
+			DataJSON:          string(dataBytes),
+			AIResearchPrompt:  a.AIResearchPrompt,
+			PublishedAt:       a.PublishedAt,
+			UpdatedAt:         time.Now().UTC(),
+		}
+		database.GormDB.Save(&sqlA)
+	}
 }
 
 func initDiscoverContent() {
@@ -179,24 +283,24 @@ func initDiscoverContent() {
 			},
 			Sections: []models.ArticleSection{
 				{
-					Heading:     "Urban Commuting Cost Dynamics",
-					Content:     "In congested city driving where internal combustion engines consume fuel while idling, electric vehicles demonstrate superior thermal efficiency. Routine home overnight charging provides significant operational savings over 50,000+ km intervals.",
-					KeyTakeaway: "Commuters with consistent daily urban mileage recover initial price premiums through lower operating and maintenance costs.",
+					Heading:     "Operational Fuel Economics",
+					Content:     "For drivers logging 1,200 km or more monthly in urban stop-and-go traffic, electricity running costs yield substantial monthly savings over petrol. However, highway fast-charging tariffs and initial battery warranty parameters must be factored into five-year calculations.",
+					KeyTakeaway: "EVs maximize financial returns for high-mileage urban driving with accessible overnight home charging.",
 				},
 			},
-			ComparisonProductIDs: []string{"tata-punch-ev"},
-			AIResearchPrompt:     "Tata Punch EV vs petrol car total cost of ownership in India: detailed breakdown of running costs, maintenance and resale value.",
+			ComparisonProductIDs: []string{"tata-nexon-ev", "tata-nexon-petrol"},
+			AIResearchPrompt:     "Calculate total cost of ownership: EV vs Petrol car in India for 15,000 km per year over 5 years.",
 			PublishedAt:          "2026-11-28T10:00:00Z",
 		},
 
-		// 5. Consumer Awareness: Organic & Cold-Pressed Nutrition
+		// 5. Consumer Awareness: Organic & Cold-Pressed Food Verification
 		{
-			ID:                "awareness-organic-food-claims",
+			ID:                "awareness-organic-fssai-truth",
 			Category:          "lifestyle",
 			Type:              "awareness",
 			Tag:               "CONSUMER AWARENESS",
-			Title:             "Are expensive organic foods actually better?",
-			Subtitle:          "Understand certified chemical testing, FSSAI Jaivik Bharat norms, and cold-pressed lab benchmarks.",
+			Title:             "The truth behind organic and cold-pressed claims",
+			Subtitle:          "How to identify genuine FSSAI Jaivik Bharat certifications versus marketing buzzwords.",
 			HeroImage:         "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=1200&q=80",
 			SourceDomain:      "fssai.gov.in",
 			SourceURL:         "https://fssai.gov.in/consumer-standards/organic-truth",
@@ -252,13 +356,14 @@ func initDiscoverContent() {
 // GetDiscoverFeed returns curated editorial intelligence, daily comparisons, and guides.
 // GET /ai/discover/feed?category=for_you|trending|technology|lifestyle|auto
 func GetDiscoverFeed(c echo.Context) error {
-	cat := strings.ToLower(strings.TrimSpace(c.QueryParam("category")))
+	rawCat := strings.ToLower(strings.TrimSpace(c.QueryParam("category")))
+	cat := normalizeTopic(rawCat)
 	if cat == "" {
 		cat = "for_you"
 	}
 
 	clientKey := getClientKey(c)
-	cacheKey := clientKey + ":" + cat
+	cacheKey := fmt.Sprintf("%s:%s", clientKey, cat)
 
 	discoverCacheMu.RLock()
 	cached, found := discoverFeedCache[cacheKey]
@@ -268,89 +373,169 @@ func GetDiscoverFeed(c echo.Context) error {
 	}
 	discoverCacheMu.RUnlock()
 
-	discoverMu.RLock()
-	defer discoverMu.RUnlock()
+	discoverMu.Lock()
+	// Read authoritative articles from PostgreSQL if available
+	dbArticles := loadArticlesFromDB()
+	if len(dbArticles) > 0 {
+		discoverArticles = dbArticles
+	} else if len(discoverArticles) > 0 {
+		// Seed database on first run
+		syncArticlesToDB(discoverArticles)
+	}
+	currentArticles := make([]models.DiscoverArticle, len(discoverArticles))
+	copy(currentArticles, discoverArticles)
+	discoverMu.Unlock()
 
-	// 1. Fetch user interest preferences if available for personalization
+	// 1. Fetch user interest preferences and spending habits for full feed personalization
 	var preferredTopics []string
+	spendingHabit := "value_for_money"
+	var preferredBrands []string
+
 	if database.GormDB != nil {
 		var userPref models.UserPreferencesSQL
 		if err := database.GormDB.Where("user_id = ?", clientKey).First(&userPref).Error; err == nil {
 			if userPref.Interests != "" {
 				for _, p := range strings.Split(userPref.Interests, ",") {
-					if clean := strings.TrimSpace(strings.ToLower(p)); clean != "" {
+					if clean := normalizeTopic(p); clean != "" {
 						preferredTopics = append(preferredTopics, clean)
+					}
+				}
+			}
+			if userPref.SpendingHabit != "" {
+				spendingHabit = userPref.SpendingHabit
+			}
+			if userPref.PreferredBrands != "" {
+				for _, b := range strings.Split(userPref.PreferredBrands, ",") {
+					if clean := strings.TrimSpace(strings.ToLower(b)); clean != "" {
+						preferredBrands = append(preferredBrands, clean)
 					}
 				}
 			}
 		}
 	}
 
-	var today models.DiscoverArticle
-	var comp models.DiscoverArticle
-	var guides []models.DiscoverArticle
-	var trending []models.DiscoverArticle
-	var awareness []models.DiscoverArticle
-
-	// Category mapping
+	// 2. Strict category mapping to prevent unrelated cross-category fallbacks
 	filterCat := func(articleCat string) bool {
 		if cat == "for_you" || cat == "trending" {
 			return true
 		}
-		if cat == "technology" || cat == "tech" {
-			return articleCat == "technology"
-		}
-		if cat == "lifestyle" {
-			return articleCat == "lifestyle"
-		}
-		if cat == "auto" || cat == "automotive" {
-			return articleCat == "auto"
-		}
-		return false
+		normArticleCat := normalizeTopic(articleCat)
+		return normArticleCat == cat
 	}
 
-	// Topic relevance score for Personalization
+	// 3. Topic relevance score for full personalization across all sections
 	scoreArticle := func(a models.DiscoverArticle) int {
 		score := 0
+		normArticleCat := normalizeTopic(a.Category)
+		titleLower := strings.ToLower(a.Title)
+		subtitleLower := strings.ToLower(a.Subtitle)
+
 		for _, pref := range preferredTopics {
-			if strings.EqualFold(a.Category, pref) {
+			if normArticleCat == pref {
+				score += 60
+			}
+			if strings.Contains(titleLower, pref) || strings.Contains(subtitleLower, pref) {
+				score += 40
+			}
+		}
+
+		for _, brand := range preferredBrands {
+			if strings.Contains(titleLower, brand) || strings.Contains(subtitleLower, brand) {
 				score += 50
 			}
 		}
+
+		if spendingHabit == "budget_conscious" || spendingHabit == "value_for_money" {
+			if strings.Contains(titleLower, "value") || strings.Contains(titleLower, "cost") || strings.Contains(subtitleLower, "alternatives") {
+				score += 30
+			}
+		} else if spendingHabit == "premium" {
+			if strings.Contains(titleLower, "flagship") || strings.Contains(titleLower, "premium") {
+				score += 30
+			}
+		}
+
 		return score
 	}
 
-	for _, a := range discoverArticles {
+	var editorialCandidates []models.DiscoverArticle
+	var comparisonCandidates []models.DiscoverArticle
+	var guides []models.DiscoverArticle
+	var trending []models.DiscoverArticle
+	var awareness []models.DiscoverArticle
+
+	for _, a := range currentArticles {
 		if !filterCat(a.Category) {
 			continue
 		}
 
-		if a.Type == "editorial" && today.ID == "" {
-			today = a
-		} else if a.Type == "comparison_of_the_day" && comp.ID == "" {
-			comp = a
-		} else if a.Type == "buying_guide" {
+		switch a.Type {
+		case "editorial":
+			editorialCandidates = append(editorialCandidates, a)
+		case "comparison_of_the_day":
+			comparisonCandidates = append(comparisonCandidates, a)
+		case "buying_guide":
 			guides = append(guides, a)
-		} else if a.Type == "awareness" {
+		case "awareness":
 			awareness = append(awareness, a)
-		} else {
+		default:
 			trending = append(trending, a)
 		}
 	}
 
-	// Personalize sorting if user has declared preferences
-	if len(preferredTopics) > 0 && cat == "for_you" {
+	// 4. Personalize every section if user has preferences or on "for_you" / "trending"
+	if len(preferredTopics) > 0 || len(preferredBrands) > 0 {
+		sort.Slice(editorialCandidates, func(i, j int) bool {
+			return scoreArticle(editorialCandidates[i]) > scoreArticle(editorialCandidates[j])
+		})
+		sort.Slice(comparisonCandidates, func(i, j int) bool {
+			return scoreArticle(comparisonCandidates[i]) > scoreArticle(comparisonCandidates[j])
+		})
 		sort.Slice(guides, func(i, j int) bool {
 			return scoreArticle(guides[i]) > scoreArticle(guides[j])
 		})
+		sort.Slice(trending, func(i, j int) bool {
+			return scoreArticle(trending[i]) > scoreArticle(trending[j])
+		})
+		sort.Slice(awareness, func(i, j int) bool {
+			return scoreArticle(awareness[i]) > scoreArticle(awareness[j])
+		})
 	}
 
-	// Fallback to top editorial if empty
-	if today.ID == "" && len(discoverArticles) > 0 {
-		today = discoverArticles[0]
+	var today models.DiscoverArticle
+	if len(editorialCandidates) > 0 {
+		today = editorialCandidates[0]
 	}
-	if comp.ID == "" && len(discoverArticles) > 1 {
-		comp = discoverArticles[1]
+
+	var comp models.DiscoverArticle
+	if len(comparisonCandidates) > 0 {
+		comp = comparisonCandidates[0]
+	}
+
+	// Mark bookmarks per client
+	userBookmarksMu.RLock()
+	clientBookmarks := userBookmarksMap[clientKey]
+	userBookmarksMu.RUnlock()
+
+	markBookmark := func(a *models.DiscoverArticle) {
+		if a == nil || a.ID == "" {
+			return
+		}
+		if clientBookmarks != nil && clientBookmarks[a.ID] {
+			a.IsBookmarked = true
+		}
+	}
+
+	markBookmark(&today)
+	markBookmark(&comp)
+	for i := range guides {
+		markBookmark(&guides[i])
+	}
+	for i := range trending {
+		markBookmark(&trending[i])
+	}
+	for i := range awareness {
+		markBookmark(&awareness[i])
 	}
 
 	feedResp := models.DiscoverFeedResponse{
@@ -384,10 +569,44 @@ func GetDiscoverArticle(c echo.Context) error {
 	}
 
 	discoverMu.RLock()
-	defer discoverMu.RUnlock()
-
 	for _, a := range discoverArticles {
 		if a.ID == id {
+			discoverMu.RUnlock()
+			return c.JSON(http.StatusOK, a)
+		}
+	}
+	discoverMu.RUnlock()
+
+	// Query PostgreSQL if not in current cache
+	if database.GormDB != nil {
+		var sqlA models.DiscoverArticleSQL
+		if err := database.GormDB.Where("id = ?", id).First(&sqlA).Error; err == nil {
+			a := models.DiscoverArticle{
+				ID:                sqlA.ID,
+				Category:          sqlA.Category,
+				Type:              sqlA.Type,
+				Tag:               sqlA.Tag,
+				Title:             sqlA.Title,
+				Subtitle:          sqlA.Subtitle,
+				HeroImage:         sqlA.HeroImage,
+				SourceDomain:      sqlA.SourceDomain,
+				SourceURL:         sqlA.SourceURL,
+				EstimatedReadTime: sqlA.EstimatedReadTime,
+				AIResearchPrompt:  sqlA.AIResearchPrompt,
+				PublishedAt:       sqlA.PublishedAt,
+			}
+			if sqlA.DataJSON != "" {
+				var payload articleDataPayload
+				if err := json.Unmarshal([]byte(sqlA.DataJSON), &payload); err == nil {
+					a.Highlights = payload.Highlights
+					a.Sections = payload.Sections
+					a.ComparisonProductIDs = payload.ComparisonProductIDs
+					a.ComparisonLeftName = payload.ComparisonLeftName
+					a.ComparisonLeftImage = payload.ComparisonLeftImage
+					a.ComparisonRightName = payload.ComparisonRightName
+					a.ComparisonRightImage = payload.ComparisonRightImage
+				}
+			}
 			return c.JSON(http.StatusOK, a)
 		}
 	}
@@ -413,7 +632,7 @@ func ToggleArticleBookmark(c echo.Context) error {
 	userBookmarksMap[clientKey][id] = isBookmarked
 	userBookmarksMu.Unlock()
 
-	// Persist in PostgreSQL if available
+	// Persist authoritative state in PostgreSQL if available
 	if database.GormDB != nil {
 		if isBookmarked {
 			_ = database.GormDB.Create(&models.DiscoverBookmarkSQL{
@@ -441,13 +660,24 @@ func GetUserArticleBookmarks(c echo.Context) error {
 
 	var ids []string
 
-	// Check DB first
+	// Query PostgreSQL as authoritative state
 	if database.GormDB != nil {
 		var sqlBookmarks []models.DiscoverBookmarkSQL
-		if err := database.GormDB.Where("user_id = ?", clientKey).Find(&sqlBookmarks).Error; err == nil && len(sqlBookmarks) > 0 {
+		if err := database.GormDB.Where("user_id = ?", clientKey).Find(&sqlBookmarks).Error; err == nil {
 			for _, b := range sqlBookmarks {
 				ids = append(ids, b.ArticleID)
 			}
+
+			// Update in-memory set to reflect DB state
+			userBookmarksMu.Lock()
+			if userBookmarksMap[clientKey] == nil {
+				userBookmarksMap[clientKey] = make(map[string]bool)
+			}
+			for _, id := range ids {
+				userBookmarksMap[clientKey][id] = true
+			}
+			userBookmarksMu.Unlock()
+
 			return c.JSON(http.StatusOK, map[string]interface{}{
 				"success":   true,
 				"bookmarks": ids,
@@ -487,7 +717,16 @@ func SaveUserPreferences(c echo.Context) error {
 	}
 
 	clientKey := getClientKey(c)
-	interestsStr := strings.Join(req.Interests, ",")
+
+	// Normalize interests before saving to match categories uniformly
+	var normalizedInterests []string
+	for _, interest := range req.Interests {
+		if norm := normalizeTopic(interest); norm != "" {
+			normalizedInterests = append(normalizedInterests, norm)
+		}
+	}
+
+	interestsStr := strings.Join(normalizedInterests, ",")
 	brandsStr := strings.Join(req.PreferredBrands, ",")
 
 	if database.GormDB != nil {
@@ -502,7 +741,7 @@ func SaveUserPreferences(c echo.Context) error {
 		_ = database.GormDB.Save(&pref).Error
 	}
 
-	// Invalidate feed cache for this client to trigger re-ranking
+	// Invalidate feed cache for this client to trigger instant re-ranking
 	discoverCacheMu.Lock()
 	for k := range discoverFeedCache {
 		if strings.HasPrefix(k, clientKey+":") {
@@ -549,5 +788,30 @@ func GetUserPreferences(c echo.Context) error {
 		"spending_habit":    "value_for_money",
 		"preferred_brands":  []string{},
 		"ai_memory_enabled": true,
+	})
+}
+
+// RefreshDiscoverFeed dynamically synthesizes fresh Discover content and invalidates caches.
+// POST /ai/discover/refresh
+func RefreshDiscoverFeed(c echo.Context) error {
+	discoverCacheMu.Lock()
+	discoverFeedCache = make(map[string]cachedFeed)
+	discoverCacheMu.Unlock()
+
+	discoverMu.Lock()
+	dbArticles := loadArticlesFromDB()
+	if len(dbArticles) == 0 {
+		initDiscoverContent()
+		syncArticlesToDB(discoverArticles)
+	} else {
+		discoverArticles = dbArticles
+	}
+	count := len(discoverArticles)
+	discoverMu.Unlock()
+
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"success":       true,
+		"message":       "Discover feed refreshed successfully",
+		"article_count": count,
 	})
 }

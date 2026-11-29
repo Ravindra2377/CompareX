@@ -24,6 +24,19 @@ import * as Haptics from "expo-haptics";
 import ConversationService from "../services/ConversationService";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
 import DiscoverService from "../services/DiscoverService";
+import { secureStorage } from "../services/secureStorage";
+
+async function getAccountCollectionsKey() {
+  try {
+    const rawUser = await secureStorage.getItem("userData");
+    if (rawUser) {
+      const user = JSON.parse(rawUser);
+      const uid = user?.id || user?.email || user?.userId;
+      if (uid) return `@comparez_user_collections_${uid}`;
+    }
+  } catch {}
+  return "@comparez_user_collections_guest";
+}
 
 const LibraryScreen = ({ navigation }) => {
   const { themeColors, isDark } = useTheme();
@@ -42,6 +55,15 @@ const LibraryScreen = ({ navigation }) => {
   const [newPlanTitle, setNewPlanTitle] = useState("");
   const [newPlanBudget, setNewPlanBudget] = useState("");
   const [newPlanDesc, setNewPlanDesc] = useState("");
+
+  // Add Item to Plan Modal (from product/chat/article)
+  const [isAddToPlanModalVisible, setIsAddToPlanModalVisible] = useState(false);
+  const [selectedAssetForPlan, setSelectedAssetForPlan] = useState(null);
+
+  // Asset Picker Modal (inside collection card)
+  const [isAssetPickerModalVisible, setIsAssetPickerModalVisible] = useState(false);
+  const [targetCollectionId, setTargetCollectionId] = useState(null);
+  const [customItemTitle, setCustomItemTitle] = useState("");
 
   useEffect(() => {
     loadLibraryData();
@@ -74,69 +96,13 @@ const LibraryScreen = ({ navigation }) => {
         setSavedArticles([]);
       }
 
-      // Load purchase plans / collections
-      const collectionsRaw = await AsyncStorage.getItem("@comparez_user_collections");
+      // Load purchase plans / collections isolated by account (no forced demo data)
+      const colKey = await getAccountCollectionsKey();
+      const collectionsRaw = await AsyncStorage.getItem(colKey);
       if (collectionsRaw) {
         setCollections(JSON.parse(collectionsRaw));
       } else {
-        const seedCollections = [
-          {
-            id: "col-laptop-plan",
-            title: "New Laptop Purchase",
-            budget: "₹1,30,000",
-            description: "Comparison and research for high-performance everyday productivity notebook",
-            created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-            items: [
-              {
-                id: "apple-macbook-air-m3-16gb",
-                type: "product",
-                title: "Apple MacBook Air 15\" M3 (16GB / 512GB)",
-                brand: "Apple",
-                price: "₹1,34,900",
-                subtitle: "Snapdragon / M3 battery benchmark leader",
-              },
-              {
-                id: "comp-m3-vs-xps13",
-                type: "comparison",
-                title: "MacBook Air M3 vs Dell XPS 13 Core Ultra",
-                productIds: ["apple-macbook-air-m3-16gb", "dell-xps-13-intel-core-ultra-7"],
-                subtitle: "Unified memory vs Intel Lunar Lake battery comparison",
-              },
-              {
-                id: "article-buying-guide-laptops-2026",
-                type: "article",
-                title: "Laptop Buying Guide 2026: RAM & Display Standards",
-                subtitle: "Why 8GB is no longer recommended for sustained multitasking",
-              },
-            ],
-          },
-          {
-            id: "col-audio-setup",
-            title: "Travel Audio Setup",
-            budget: "₹35,000",
-            description: "Noise cancelling headphones and DAC accessories for long flights",
-            created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
-            items: [
-              {
-                id: "sony-wh-1000xm5",
-                type: "product",
-                title: "Sony WH-1000XM5 Wireless ANC Headphones",
-                brand: "Sony",
-                price: "₹26,990",
-                subtitle: "Dual processors, 8 mics, 30h battery",
-              },
-              {
-                id: "comp-xm5-vs-bose",
-                type: "comparison",
-                title: "Sony WH-1000XM5 vs Bose QuietComfort Ultra",
-                productIds: ["sony-wh-1000xm5", "bose-quietcomfort-ultra"],
-                subtitle: "LDAC audio vs Spatial Audio comparison",
-              },
-            ],
-          },
-        ];
-        setCollections(seedCollections);
-        await AsyncStorage.setItem("@comparez_user_collections", JSON.stringify(seedCollections));
+        setCollections([]);
       }
     } catch {}
   };
@@ -194,13 +160,15 @@ const LibraryScreen = ({ navigation }) => {
 
   const deleteCollection = async (id) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const colKey = await getAccountCollectionsKey();
     const updated = collections.filter((item) => item.id !== id);
     setCollections(updated);
-    await AsyncStorage.setItem("@comparez_user_collections", JSON.stringify(updated));
+    await AsyncStorage.setItem(colKey, JSON.stringify(updated));
   };
 
   const removeItemFromCollection = async (collectionId, itemId) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const colKey = await getAccountCollectionsKey();
     const updated = collections.map((col) => {
       if (col.id === collectionId) {
         return {
@@ -211,7 +179,7 @@ const LibraryScreen = ({ navigation }) => {
       return col;
     });
     setCollections(updated);
-    await AsyncStorage.setItem("@comparez_user_collections", JSON.stringify(updated));
+    await AsyncStorage.setItem(colKey, JSON.stringify(updated));
   };
 
   const createCollection = async () => {
@@ -219,6 +187,7 @@ const LibraryScreen = ({ navigation }) => {
       Alert.alert("Title Required", "Please enter a title for your purchase plan collection.");
       return;
     }
+    const colKey = await getAccountCollectionsKey();
     const newCol = {
       id: `col-${Date.now()}`,
       title: newPlanTitle.trim(),
@@ -229,12 +198,102 @@ const LibraryScreen = ({ navigation }) => {
     };
     const updated = [newCol, ...collections];
     setCollections(updated);
-    await AsyncStorage.setItem("@comparez_user_collections", JSON.stringify(updated));
+    await AsyncStorage.setItem(colKey, JSON.stringify(updated));
     setNewPlanTitle("");
     setNewPlanBudget("");
     setNewPlanDesc("");
     setIsCreateModalVisible(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const handleLoadSamplePlan = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const colKey = await getAccountCollectionsKey();
+    const sampleCol = {
+      id: "col-sample-macbook-plan",
+      is_sample: true,
+      title: "New Laptop Purchase",
+      budget: "₹1,30,000",
+      description: "Comparison and research for high-performance everyday productivity notebook",
+      created_at: new Date().toISOString(),
+      items: [
+        {
+          id: "apple-macbook-air-m3-16gb",
+          type: "product",
+          title: "Apple MacBook Air 15\" M3 (16GB / 512GB)",
+          brand: "Apple",
+          price: "₹1,34,900",
+          subtitle: "Snapdragon / M3 battery benchmark leader",
+        },
+        {
+          id: "comp-m3-vs-xps13",
+          type: "comparison",
+          title: "MacBook Air M3 vs Dell XPS 13 Core Ultra",
+          productIds: ["apple-macbook-air-m3-16gb", "dell-xps-13-intel-core-ultra-7"],
+          subtitle: "Unified memory vs Intel Lunar Lake battery comparison",
+        },
+        {
+          id: "article-buying-guide-laptops-2026",
+          type: "article",
+          title: "Laptop Buying Guide 2026: RAM & Display Standards",
+          subtitle: "Why 8GB is no longer recommended for sustained multitasking",
+        },
+      ],
+    };
+    const updated = [sampleCol, ...collections];
+    setCollections(updated);
+    await AsyncStorage.setItem(colKey, JSON.stringify(updated));
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const promptAddToPlan = (asset) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSelectedAssetForPlan(asset);
+    setIsAddToPlanModalVisible(true);
+  };
+
+  const addItemToCollection = async (collectionId, item) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const colKey = await getAccountCollectionsKey();
+    const updated = collections.map((col) => {
+      if (col.id === collectionId) {
+        const existing = col.items || [];
+        if (existing.some((it) => it.id === item.id)) {
+          Alert.alert("Already in Plan", "This item is already added to this purchase plan.");
+          return col;
+        }
+        return {
+          ...col,
+          items: [item, ...existing],
+        };
+      }
+      return col;
+    });
+    setCollections(updated);
+    await AsyncStorage.setItem(colKey, JSON.stringify(updated));
+    setIsAddToPlanModalVisible(false);
+    setSelectedAssetForPlan(null);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const openAssetPicker = (colId) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setTargetCollectionId(colId);
+    setCustomItemTitle("");
+    setIsAssetPickerModalVisible(true);
+  };
+
+  const addCustomNoteToPlan = async () => {
+    if (!customItemTitle.trim() || !targetCollectionId) return;
+    const noteItem = {
+      id: `note-${Date.now()}`,
+      type: "note",
+      title: customItemTitle.trim(),
+      subtitle: "Custom Plan Note",
+    };
+    await addItemToCollection(targetCollectionId, noteItem);
+    setCustomItemTitle("");
+    setIsAssetPickerModalVisible(false);
   };
 
   const handleOpenCollectionItem = (it) => {
@@ -259,6 +318,13 @@ const LibraryScreen = ({ navigation }) => {
             PURCHASE PLAN
           </Text>
         </View>
+        {col.is_sample && (
+          <View style={[styles.sampleTag, { backgroundColor: "rgba(245, 158, 11, 0.15)", marginLeft: 6 }]}>
+            <Text style={[FONTS.monoBold, { fontSize: 9, color: "#D97706" }]}>
+              EXAMPLE
+            </Text>
+          </View>
+        )}
         {col.budget ? (
           <View style={[styles.budgetBadge, { backgroundColor: `${themeColors.coriander || "#059669"}18`, marginLeft: 8 }]}>
             <Ionicons name="wallet-outline" size={11} color={themeColors.coriander || "#059669"} />
@@ -335,6 +401,17 @@ const LibraryScreen = ({ navigation }) => {
             No products or research grouped yet.
           </Text>
         )}
+
+        {/* Add Asset button inside collection */}
+        <TouchableOpacity
+          style={[styles.addAssetRowBtn, { borderColor: themeColors.line, backgroundColor: themeColors.paper }]}
+          onPress={() => openAssetPicker(col.id)}
+        >
+          <Ionicons name="add-circle-outline" size={14} color={themeColors.primary} />
+          <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.primary, marginLeft: 6 }]}>
+            + Add Product or Research to Plan
+          </Text>
+        </TouchableOpacity>
       </View>
 
       {/* Card footer */}
@@ -426,12 +503,28 @@ const LibraryScreen = ({ navigation }) => {
               {isConv ? "Resume Conversation →" : "Continue Research →"}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => handleShareAnswer(item)}
-          >
-            <Ionicons name="share-outline" size={16} color={themeColors.inkSoft} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() =>
+                promptAddToPlan({
+                  id: String(item.id || item.title || item.query),
+                  type: isConv ? "conversation" : "note",
+                  title: title,
+                  subtitle: item.summary ? item.summary.substring(0, 60) + "..." : "AI Research",
+                })
+              }
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="folder-outline" size={16} color={themeColors.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() => handleShareAnswer(item)}
+            >
+              <Ionicons name="share-outline" size={16} color={themeColors.inkSoft} />
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     );
@@ -487,14 +580,32 @@ const LibraryScreen = ({ navigation }) => {
           </TouchableOpacity>
         </View>
 
-        <View style={[styles.productActions, { borderTopColor: themeColors.line }]}>
+        <View style={[styles.productActions, { borderTopColor: themeColors.line, flexDirection: "row", gap: 8 }]}>
           <TouchableOpacity
-            style={[styles.compareBtn, { backgroundColor: themeColors.paper }]}
+            style={[styles.compareBtn, { flex: 1, backgroundColor: themeColors.paper }]}
             onPress={() => navigation.navigate("ProductIntelligence", { product: item, productId: item.id })}
           >
             <Ionicons name="analytics-outline" size={13} color={themeColors.ink} />
             <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.ink, marginLeft: 5 }]}>
-              View Verified Intelligence
+              Intelligence
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.addToPlanMiniBtn, { borderColor: themeColors.line, backgroundColor: themeColors.paper }]}
+            onPress={() =>
+              promptAddToPlan({
+                id: item.id,
+                type: "product",
+                title: name,
+                brand,
+                price: price > 0 ? `₹${price.toLocaleString("en-IN")}` : "Unverified",
+                subtitle: brand,
+              })
+            }
+          >
+            <Ionicons name="folder-outline" size={13} color={themeColors.primary} />
+            <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.primary, marginLeft: 4 }]}>
+              + Plan
             </Text>
           </TouchableOpacity>
         </View>
@@ -664,13 +775,29 @@ const LibraryScreen = ({ navigation }) => {
                     {item.tag || "DISCOVER ARTICLE"}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  style={styles.iconBtn}
-                  onPress={() => deleteSavedArticle(item.id)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Ionicons name="trash-outline" size={16} color={themeColors.inkFaint} />
-                </TouchableOpacity>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <TouchableOpacity
+                    style={styles.iconBtn}
+                    onPress={() =>
+                      promptAddToPlan({
+                        id: item.id,
+                        type: "article",
+                        title: item.title,
+                        subtitle: item.tag || "Discover Guide",
+                      })
+                    }
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="folder-outline" size={16} color={themeColors.primary} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.iconBtn}
+                    onPress={() => deleteSavedArticle(item.id)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={themeColors.inkFaint} />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               <TouchableOpacity
@@ -750,16 +877,26 @@ const LibraryScreen = ({ navigation }) => {
                 No purchase plans yet
               </Text>
               <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
-                Create collections like "New Laptop Purchase" or "Travel Audio" to organize your comparisons and verified intelligence.
+                Create purchase plans like "New Laptop Purchase" or "Travel Audio" to organize your comparisons and verified intelligence.
               </Text>
-              <TouchableOpacity
-                style={[styles.primaryActionBtn, { backgroundColor: "#3B82F6" }]}
-                onPress={() => setIsCreateModalVisible(true)}
-              >
-                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
-                  Create First Plan
-                </Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 18, flexWrap: "wrap", justifyContent: "center" }}>
+                <TouchableOpacity
+                  style={[styles.primaryActionBtn, { backgroundColor: "#3B82F6", marginTop: 0 }]}
+                  onPress={() => setIsCreateModalVisible(true)}
+                >
+                  <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
+                    + Create First Plan
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.sampleActionBtn, { borderColor: themeColors.line, backgroundColor: themeColors.card }]}
+                  onPress={handleLoadSamplePlan}
+                >
+                  <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.ink }]}>
+                    💡 Load Example Plan
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           }
         />
@@ -802,7 +939,7 @@ const LibraryScreen = ({ navigation }) => {
         />
       )}
 
-      {/* ── Create Collection Modal ── */}
+      {/* ── 1. Create Collection Modal ── */}
       <Modal
         visible={isCreateModalVisible}
         transparent
@@ -869,6 +1006,232 @@ const LibraryScreen = ({ navigation }) => {
               >
                 <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
                   Save Plan
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ── 2. Add to Plan Modal (choose target plan for selected item) ── */}
+      <Modal
+        visible={isAddToPlanModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsAddToPlanModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink }]}>
+                  Add to Purchase Plan
+                </Text>
+                <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.inkSoft, marginTop: 2 }]} numberOfLines={1}>
+                  {selectedAssetForPlan?.title || "Selected Item"}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setIsAddToPlanModalVisible(false)}>
+                <Ionicons name="close" size={20} color={themeColors.inkFaint} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, marginTop: 14, marginBottom: 8, letterSpacing: 0.5 }]}>
+              SELECT DESTINATION PLAN ({collections.length})
+            </Text>
+
+            {collections.length > 0 ? (
+              <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
+                {collections.map((col) => (
+                  <TouchableOpacity
+                    key={col.id}
+                    style={[styles.collectionSelectRow, { borderColor: themeColors.line, backgroundColor: themeColors.paper }]}
+                    onPress={() => addItemToCollection(col.id, selectedAssetForPlan)}
+                  >
+                    <Ionicons name="folder" size={16} color="#3B82F6" />
+                    <View style={{ flex: 1, marginLeft: 10 }}>
+                      <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.ink }]}>
+                        {col.title}
+                      </Text>
+                      {col.budget ? (
+                        <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkSoft }]}>
+                          Budget: {col.budget} • {col.items?.length || 0} items
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Ionicons name="add-circle" size={18} color={themeColors.primary} />
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            ) : (
+              <View style={{ paddingVertical: 16, alignItems: "center" }}>
+                <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center" }]}>
+                  You don't have any purchase plans yet.
+                </Text>
+                <TouchableOpacity
+                  style={[styles.modalSaveBtn, { backgroundColor: themeColors.primary, marginTop: 12 }]}
+                  onPress={() => {
+                    setIsAddToPlanModalVisible(false);
+                    setIsCreateModalVisible(true);
+                  }}
+                >
+                  <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: "#FFFFFF" }]}>
+                    + Create a Purchase Plan First
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <View style={[styles.modalActions, { marginTop: 14 }]}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, { borderColor: themeColors.line }]}
+                onPress={() => setIsAddToPlanModalVisible(false)}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.inkSoft }]}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ── 3. Asset Picker Modal (add assets into selected plan) ── */}
+      <Modal
+        visible={isAssetPickerModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsAssetPickerModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { backgroundColor: themeColors.card, borderColor: themeColors.line, maxHeight: "85%" }]}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink }]}>
+                  Add to Purchase Plan
+                </Text>
+                <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.inkSoft, marginTop: 2 }]}>
+                  Select saved products or research to group into this plan
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setIsAssetPickerModalVisible(false)}>
+                <Ionicons name="close" size={20} color={themeColors.inkFaint} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ marginTop: 12 }} showsVerticalScrollIndicator={false}>
+              {/* Custom Note input */}
+              <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, letterSpacing: 0.5, marginBottom: 6 }]}>
+                CUSTOM NOTE OR REQUIREMENT
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
+                <TextInput
+                  style={[styles.modalInput, { flex: 1, marginTop: 0, backgroundColor: themeColors.paper, borderColor: themeColors.line, color: themeColors.ink }]}
+                  placeholder="e.g. Need 16GB RAM model, check EMI offers"
+                  placeholderTextColor={themeColors.inkFaint}
+                  value={customItemTitle}
+                  onChangeText={setCustomItemTitle}
+                />
+                <TouchableOpacity
+                  style={[styles.modalSaveBtn, { backgroundColor: themeColors.primary, justifyContent: "center" }]}
+                  onPress={addCustomNoteToPlan}
+                >
+                  <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: "#FFFFFF" }]}>
+                    Add
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Wishlist Products */}
+              {savedProducts.length > 0 && (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, letterSpacing: 0.5, marginBottom: 6 }]}>
+                    SAVED PRODUCTS ({savedProducts.length})
+                  </Text>
+                  {savedProducts.map((p) => (
+                    <View
+                      key={p.id}
+                      style={[styles.pickerAssetRow, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}
+                    >
+                      <Ionicons name="basket-outline" size={15} color={themeColors.primary} />
+                      <View style={{ flex: 1, marginLeft: 8 }}>
+                        <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.ink }]} numberOfLines={1}>
+                          {p.name}
+                        </Text>
+                        <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkSoft }]}>
+                          {p.brand} {p.benchmark_price ? `• ₹${p.benchmark_price.toLocaleString("en-IN")}` : ""}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={[styles.pickerAddBtn, { backgroundColor: `${themeColors.primary}18` }]}
+                        onPress={() =>
+                          addItemToCollection(targetCollectionId, {
+                            id: p.id,
+                            type: "product",
+                            title: p.name,
+                            brand: p.brand,
+                            price: p.benchmark_price ? `₹${p.benchmark_price.toLocaleString("en-IN")}` : "",
+                            subtitle: p.brand,
+                          })
+                        }
+                      >
+                        <Text style={[FONTS.uiBodyBold, { fontSize: 11, color: themeColors.primary }]}>
+                          + Add
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Saved Articles */}
+              {savedArticles.length > 0 && (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, letterSpacing: 0.5, marginBottom: 6 }]}>
+                    SAVED ARTICLES ({savedArticles.length})
+                  </Text>
+                  {savedArticles.map((a) => (
+                    <View
+                      key={a.id}
+                      style={[styles.pickerAssetRow, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}
+                    >
+                      <Ionicons name="newspaper-outline" size={15} color="#8B5CF6" />
+                      <View style={{ flex: 1, marginLeft: 8 }}>
+                        <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.ink }]} numberOfLines={1}>
+                          {a.title}
+                        </Text>
+                        <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkSoft }]}>
+                          {a.tag || "Discover Guide"}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={[styles.pickerAddBtn, { backgroundColor: "rgba(139, 92, 246, 0.15)" }]}
+                        onPress={() =>
+                          addItemToCollection(targetCollectionId, {
+                            id: a.id,
+                            type: "article",
+                            title: a.title,
+                            subtitle: a.tag || "Discover Guide",
+                          })
+                        }
+                      >
+                        <Text style={[FONTS.uiBodyBold, { fontSize: 11, color: "#8B5CF6" }]}>
+                          + Add
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </ScrollView>
+
+            <View style={[styles.modalActions, { marginTop: 10 }]}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, { borderColor: themeColors.line }]}
+                onPress={() => setIsAssetPickerModalVisible(false)}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.inkSoft }]}>
+                  Done
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1116,6 +1479,58 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 20,
     marginTop: 18,
+  },
+  sampleTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  sampleActionBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  addToPlanMiniBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  addAssetRowBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    marginTop: 8,
+  },
+  collectionSelectRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  pickerAssetRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 6,
+  },
+  pickerAddBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
   },
 });
 

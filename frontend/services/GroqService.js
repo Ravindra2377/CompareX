@@ -7,6 +7,7 @@
 //   • whisper-large-v3-turbo  → Voice transcription
 // ─────────────────────────────────────────────────────────────────────────────
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../config/api";
 import { secureStorage } from "./secureStorage";
 
@@ -18,6 +19,29 @@ export const MODELS = {
   smart: "llama-3.3-70b-versatile",
   whisper: "whisper-large-v3-turbo",
 };
+
+/**
+ * Retrieves user preferences to personalize AI reasoning and advice according to user memory settings.
+ */
+async function getUserPreferencesContext() {
+  try {
+    const rawUser = await secureStorage.getItem("userData");
+    let key = "@comparez_discover_preferences_guest";
+    if (rawUser) {
+      const user = JSON.parse(rawUser);
+      const uid = user?.id || user?.email || user?.userId;
+      if (uid) key = `@comparez_discover_preferences_user_${uid}`;
+    }
+    const raw = await AsyncStorage.getItem(key);
+    if (raw) {
+      const prefs = JSON.parse(raw);
+      if (prefs && prefs.ai_memory_enabled !== false) {
+        return prefs;
+      }
+    }
+  } catch {}
+  return null;
+}
 
 // ─── Core fetch helper ────────────────────────────────────────────────────────
 // All requests are routed through CompareZ backend proxy.
@@ -278,10 +302,16 @@ Return JSON only:
       }`;
     }
 
+    const userPrefs = await getUserPreferencesContext();
+    let prefNote = "";
+    if (userPrefs) {
+      prefNote = ` User preferences: ${userPrefs.spending_habit || "value for money"}. Brands: ${(userPrefs.preferred_brands || []).join(", ") || "None specified"}.`;
+    }
+
     const messages = [
       {
         role: "system",
-        content: `You are CompareZ's AI Copilot, a context-aware consumer decision and product research assistant. ${contextBlock}
+        content: `You are CompareZ's AI Copilot, a context-aware consumer decision and product research assistant. ${contextBlock}${prefNote}
 You help consumers compare products across specifications, evaluate pros and cons, and research questions. Be very concise (max 3 sentences).
 CRITICAL RULES:
 1. For every product search or comparison request, append [SUGGEST_SEARCH: <product name>] using only the clean product keyword.
@@ -304,7 +334,7 @@ CRITICAL RULES:
         query,
       );
 
-
+    const userPrefs = await getUserPreferencesContext();
 
     // 1. First attempt: Dedicated CompareZ Backend AI Research Orchestrator
     try {
@@ -318,6 +348,7 @@ CRITICAL RULES:
         body: JSON.stringify({
           query,
           mode,
+          user_preferences: userPrefs || undefined,
           conversation_id:
             Number.isInteger(Number(context.conversationId)) && Number(context.conversationId) > 0
               ? Number(context.conversationId)
@@ -342,8 +373,15 @@ CRITICAL RULES:
 
     // 2. Fallback: Concise, grounded chat completion without hallucinated sources or prices
     try {
+      let prefContext = "";
+      if (userPrefs) {
+        prefContext = `\nCONSUMER PREFERENCES:
+The user prioritizes ${userPrefs.spending_habit || "value for money"}. Preferred brands: ${(userPrefs.preferred_brands || []).join(", ") || "None specified"}.
+Tailor product comparisons, trade-offs, and buying guidance to align with these consumer preferences.`;
+      }
+
       const fallbackPrompt = `You are CompareZ AI, an assistant for Indian consumers.
-The user is asking: "${query}".
+The user is asking: "${query}".${prefContext}
 Answer accurately and directly in clean markdown. Provide 2-3 key takeaways.
 RULES:
 - Do NOT fabricate specific merchant prices, fake discounts, or delivery times.
