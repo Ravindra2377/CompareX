@@ -40,6 +40,8 @@ jobs:
       - run: npm ci
       - name: Validate the locked production dependency tree
         run: npm ls --omit=dev
+      - name: Run frontend unit and smoke tests
+        run: npm test -- --watchAll=false
       - name: Build the production JavaScript bundle
         env:
           EXPO_NO_TELEMETRY: "1"

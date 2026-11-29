@@ -507,11 +507,20 @@ const AIResearchScreen = ({ navigation, route }) => {
           controller.signal
         );
 
-        // Budget extraction & product intelligence fallback (only if backend did not already resolve verified products)
+        // Targeted product discovery fallback strictly for commercial shopping/product queries
+        const isConceptual =
+          result.intent === "conceptual_comparison" ||
+          result.metadata?.ai_status === "no_verified_consumer_data" ||
+          /\b(capitalism|socialism|communism|democracy|philosophy|gravity|quantum|relativity|science|biology|physics)\b/i.test(
+            promptText
+          );
+
         const { budgetMin, budgetMax, category, cleanQuery } = extractBudgetAndCategory(promptText);
+
         if (
+          !isConceptual &&
           (!result.verifiedProducts || result.verifiedProducts.length === 0) &&
-          (budgetMax || budgetMin || category || activeMode === "shopping" || activeMode === "compare")
+          (result.isProductQuery || activeMode === "shopping" || (category && (budgetMax || budgetMin)))
         ) {
           try {
             const discovered = await ProductIntelligenceService.discoverProducts({
@@ -521,7 +530,15 @@ const AIResearchScreen = ({ navigation, route }) => {
               budget_max: budgetMax,
             });
             if (discovered && discovered.length > 0) {
-              result.verifiedProducts = discovered.slice(0, 3);
+              const compliant = discovered.filter((p) => {
+                const price = p.benchmark_price || p.price || 0;
+                if (budgetMax && price > budgetMax) return false;
+                if (budgetMin && price < budgetMin) return false;
+                return true;
+              });
+              if (compliant.length > 0) {
+                result.verifiedProducts = compliant.slice(0, 3);
+              }
             }
           } catch {}
         }

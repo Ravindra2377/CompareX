@@ -35,22 +35,26 @@ type UnderstoodQuery struct {
 
 var (
 	compareRegexes = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)(?:between|between\s+the)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:and|&)\s+([a-zA-Z0-9\s\+\-\.]+)`),
-		regexp.MustCompile(`(?i)(?:compare|comparing)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:with|to|vs\.?|versus|and|&)\s+([a-zA-Z0-9\s\+\-\.]+)`),
-		regexp.MustCompile(`(?i)(?:difference\s+between)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:and|&)\s+([a-zA-Z0-9\s\+\-\.]+)`),
-		regexp.MustCompile(`(?i)([a-zA-Z0-9\s\+\-\.]+?)\s+(?:vs\.?|versus)\s+([a-zA-Z0-9\s\+\-\.]+)`),
-		regexp.MustCompile(`(?i)(?:which\s+is\s+better|which\s+should\s+i\s+buy)[\?:\s]+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:or)\s+([a-zA-Z0-9\s\+\-\.]+)`),
+		regexp.MustCompile(`(?i)(?:between|between\s+the)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:and|&)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
+		regexp.MustCompile(`(?i)(?:compare|comparing)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:with|to|vs\.?|versus|and|&)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
+		regexp.MustCompile(`(?i)(?:difference\s+between)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:and|&)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
+		regexp.MustCompile(`(?i)(?:comparison\s+of)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:and|&)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
+		regexp.MustCompile(`(?i)(?:should\s+i\s+upgrade\s+from)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:to)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
+		regexp.MustCompile(`(?i)(?:which\s+(?:is\s+)?better[\?:\s]+)\s*([a-zA-Z0-9\s\+\-\.]+?)\s+(?:or)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
+		regexp.MustCompile(`(?i)([a-zA-Z0-9\s\+\-\.]+?)\s+(?:vs\.?|versus)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
 	}
 
-	comparisonSignals = regexp.MustCompile(`(?i)\b(vs\.?|versus|compare|comparing|comparison|difference\s+between|which\s+(?:smartphone|phone|laptop|headphone|one)\s+(?:should\s+i\s+buy|is\s+better))\b`)
-	calcSignals       = regexp.MustCompile(`(?i)\b(calculate|calculator|emi|loan|mortgage|interest\s+rate|gst|percentage)\b`)
-	newsSignals       = regexp.MustCompile(`(?i)\b(today|yesterday|news|breaking|current|recent|recently|weather|election|score)\b`)
+	comparisonSignals = regexp.MustCompile(`(?i)\b(vs\.?|versus|compare|comparing|comparison|difference\s+between|between|which\s+(?:smartphone|phone|laptop|headphone|one\s+)?should\s+i\s+buy|which\s+is\s+better|which\s+one\s+is\s+better|upgrade\s+from)\b`)
+	calcSignals       = regexp.MustCompile(`(?i)\b(calculate|calculator|compute|emi|loan|mortgage|interest\s+rate|simple\s+interest|repayment|gst|tax|percentage|discount)\b`)
+	newsSignals       = regexp.MustCompile(`(?i)\b(today|yesterday|news|breaking|current|recent|recently|weather|election|score|latest|announcements|this\s+week|this\s+month)\b`)
 	conceptualSignals = regexp.MustCompile(`(?i)\b(capitalism|socialism|communism|democracy|philosophy|ethics|quantum|gravity|relativity|science|biology|physics|history|sociology|concept|theory|ideology|mythology)\b`)
+	discoverySignals  = regexp.MustCompile(`(?i)\b(best|top|recommend|suggest|guide|looking\s+for|find\s+me|which\s+(?:brand|model)|review|choose|rated|finding|ultrabook|budget)\b`)
+	visionSignals     = regexp.MustCompile(`(?i)\b(barcode|photo|image|screenshot|scan|camera|photograph)\b`)
 
 	commercialSignals = regexp.MustCompile(`(?i)\b(iphone|samsung|galaxy|pixel|apple|sony|bose|sennheiser|dell|hp|lenovo|macbook|asus|acer|oneplus|realme|redmi|xiaomi|laptop|smartphone|phone|headphones|earbuds|tv|television|price|buy|cost|cheap|discount|offer|deal|under|rs|inr|₹|mrp|msrp|best)\b`)
 
-	budgetPatternUnder = regexp.MustCompile(`(?i)(?:under|below|less\s+than|budget(?:\s+of)?)\s*(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d+)?)\s*(lakhs?|lac|l|k|thousand)?`)
-	budgetPatternRange = regexp.MustCompile(`(?i)(?:between|from)\s*(?:rs\.?|inr|₹)?\s*(\d+)\s*(?:to|and|-)\s*(?:rs\.?|inr|₹)?\s*(\d+)\s*(lakhs?|lac|l|k|thousand)?`)
+	budgetPatternUnder = regexp.MustCompile(`(?i)(?:under|below|less\s+than|budget(?:\s+of)?)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?`)
+	budgetPatternRange = regexp.MustCompile(`(?i)(?:between|from)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?\s*(?:to|and|–|-)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?`)
 
 	categoryOrder = []struct {
 		Category string
@@ -76,48 +80,51 @@ var (
 )
 
 func cleanEntityName(s string) string {
-	res := strings.TrimSpace(s)
+	res := strings.Trim(strings.TrimSpace(s), ` ?.,:;!'"`)
 	removePrefixes := []string{
 		"which smartphone should i buy?", "which phone should i buy?", "which should i buy?", "which phone to buy?",
-		"which one is better", "which is better", "tell me about", "comparison of", "the", "a", "an",
+		"which is better:", "which is better", "which one is better", "tell me about", "comparison of", "compare",
+		"between ", "the ", "a ", "an ",
 	}
 	lower := strings.ToLower(res)
 	for _, p := range removePrefixes {
 		if strings.HasPrefix(lower, p) {
-			res = strings.TrimSpace(res[len(p):])
+			res = strings.Trim(strings.TrimSpace(res[len(p):]), ` ?.,:;!'"`)
 			lower = strings.ToLower(res)
 		}
 	}
 
 	removeSuffixes := []string{
-		"comparison", "compare", "please", "in india", "which is better", "which should i buy",
-		"specifications", "specs", "review",
+		"in india", "comparison", "compare", "please", "which is better", "which should i buy",
+		"specifications", "specs", "review and trade-offs", "review", "trade-offs",
 	}
 	for _, sfx := range removeSuffixes {
+		res = strings.Trim(res, ` ?.,:;!'"`)
+		lower = strings.ToLower(res)
 		if strings.HasSuffix(lower, sfx) {
-			res = strings.TrimSpace(res[:len(res)-len(sfx)])
+			res = strings.Trim(strings.TrimSpace(res[:len(res)-len(sfx)]), ` ?.,:;!'"`)
 			lower = strings.ToLower(res)
 		}
 	}
-	return strings.TrimSpace(res)
+	return strings.Trim(strings.TrimSpace(res), ` ?.,:;!'"`)
 }
 
-func parseBudgetMultiplier(valStr, unitStr string) float64 {
-	base, err := strconv.ParseFloat(valStr, 64)
-	if err != nil {
+func normalizeCurrencyAmount(valStr, unitStr string) float64 {
+	clean := strings.ReplaceAll(strings.TrimSpace(valStr), ",", "")
+	base, err := strconv.ParseFloat(clean, 64)
+	if err != nil || base <= 0 {
 		return 0
 	}
 	u := strings.ToLower(strings.TrimSpace(unitStr))
-	switch u {
-	case "lakh", "lakhs", "lac", "l":
+	switch {
+	case strings.HasPrefix(u, "crore") || u == "cr":
+		return base * 10000000
+	case strings.HasPrefix(u, "lakh") || strings.HasPrefix(u, "lac") || u == "l":
 		return base * 100000
-	case "k", "thousand":
+	case strings.HasPrefix(u, "thousand") || u == "k":
 		return base * 1000
 	default:
-		// If base is a small integer like 30 or 50 without unit, assume thousands if in consumer electronics context
-		if base < 500 && base >= 10 {
-			return base * 1000
-		}
+		// Plain numeric: ₹100 is 100, ₹1,500 is 1500. Never artificially multiply!
 		return base
 	}
 }
@@ -158,31 +165,49 @@ func AnalyzeQuery(query, mode string) UnderstoodQuery {
 	}
 
 	// 4. Budget extraction
-	if m := budgetPatternUnder.FindStringSubmatch(lower); len(m) > 1 {
-		unit := ""
-		if len(m) > 2 {
-			unit = m[2]
+	hasRange := false
+	if m := budgetPatternRange.FindStringSubmatch(lower); len(m) >= 5 && m[1] != "" && m[3] != "" {
+		u1 := m[2]
+		u2 := m[4]
+		// Suffix inheritance (e.g. "20 to 30k" -> "20k to 30k")
+		if u1 == "" && u2 != "" {
+			u1 = u2
+		} else if u1 != "" && u2 == "" {
+			u2 = u1
 		}
-		uq.BudgetMax = parseBudgetMultiplier(m[1], unit)
-		if uq.BudgetMax > 0 {
+		val1 := normalizeCurrencyAmount(m[1], u1)
+		val2 := normalizeCurrencyAmount(m[3], u2)
+
+		// Exclude model number comparisons (e.g. "iPhone 15 to 16")
+		hasCurrencyOrSuffix := u1 != "" || u2 != "" || strings.ContainsAny(lower, "₹rs")
+		if (hasCurrencyOrSuffix || val1 >= 500 || val2 >= 500) && val1 > 0 && val2 > 0 {
+			if val1 > val2 {
+				val1, val2 = val2, val1
+			}
+			uq.BudgetMin = val1
+			uq.BudgetMax = val2
 			uq.Intent = IntentBudgetDiscovery
 			uq.IsCommercial = true
+			hasRange = true
 		}
-	} else if m := budgetPatternRange.FindStringSubmatch(lower); len(m) > 2 {
-		unit := ""
-		if len(m) > 3 {
-			unit = m[3]
-		}
-		uq.BudgetMin = parseBudgetMultiplier(m[1], unit)
-		uq.BudgetMax = parseBudgetMultiplier(m[2], unit)
-		if uq.BudgetMax > 0 {
-			uq.Intent = IntentBudgetDiscovery
-			uq.IsCommercial = true
+	}
+
+	if !hasRange {
+		if m := budgetPatternUnder.FindStringSubmatch(lower); len(m) > 1 {
+			unit := ""
+			if len(m) > 2 {
+				unit = m[2]
+			}
+			uq.BudgetMax = normalizeCurrencyAmount(m[1], unit)
+			if uq.BudgetMax > 0 {
+				uq.Intent = IntentBudgetDiscovery
+				uq.IsCommercial = true
+			}
 		}
 	}
 
 	// 5. Comparison extraction (universal & model-agnostic, zero hardcoded phones)
-	if comparisonSignals.MatchString(lower) || lowerMode == "compare" {
+	if (comparisonSignals.MatchString(lower) || lowerMode == "compare") && !hasRange {
 		uq.IsComparison = true
 		if uq.IsCommercial {
 			uq.Intent = IntentProductComparison
@@ -203,8 +228,14 @@ func AnalyzeQuery(query, mode string) UnderstoodQuery {
 	}
 
 	// 6. Live News / Temporal
-	if newsSignals.MatchString(lower) && !uq.IsCommercial {
+	if newsSignals.MatchString(lower) && !uq.IsComparison && uq.BudgetMax == 0 && uq.BudgetMin == 0 {
 		uq.Intent = IntentLiveWebSearch
+	}
+
+	// 6.5 Commercial Discovery
+	if (uq.IsCommercial || uq.Category != "" || discoverySignals.MatchString(lower)) && !uq.IsComparison && uq.Intent == IntentGeneralKnowledge && discoverySignals.MatchString(lower) {
+		uq.Intent = IntentBudgetDiscovery
+		uq.IsCommercial = true
 	}
 
 	// 7. Build clean search queries

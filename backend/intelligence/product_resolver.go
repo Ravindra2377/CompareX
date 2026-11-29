@@ -17,11 +17,25 @@ type ResolutionResult struct {
 }
 
 var (
-	modelNumRegex = regexp.MustCompile(`\b(\d+)\b`)
+	modelNumRegex   = regexp.MustCompile(`\b(\d+)\b`)
+	modelTokenRegex = regexp.MustCompile(`(?i)\b([a-z]{0,4}\d+[a-z]{0,4})\b`)
 )
 
+// extractModelTokens extracts normalized alphanumeric model tokens (e.g., s25, xm5, m3, 16, qc45)
+func extractModelTokens(s string) []string {
+	var tokens []string
+	matches := modelTokenRegex.FindAllString(s, -1)
+	for _, m := range matches {
+		cleaned := strings.ToLower(strings.TrimSpace(m))
+		if len(cleaned) > 0 {
+			tokens = append(tokens, cleaned)
+		}
+	}
+	return tokens
+}
+
 // findBestCatalogMatch locates the most exact catalog record for a given target entity.
-func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRecord) *models.ProductIntelligenceRecord {
+func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRecord, budgetMax float64) *models.ProductIntelligenceRecord {
 	targetLower := strings.ToLower(strings.TrimSpace(target))
 	if targetLower == "" {
 		return nil
@@ -30,13 +44,18 @@ func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRec
 	var bestMatch *models.ProductIntelligenceRecord
 	bestScore := 0.0
 
-	targetNums := modelNumRegex.FindAllString(targetLower, -1)
+	targetTokens := extractModelTokens(targetLower)
 
 	for i := range catalog {
 		p := &catalog[i]
 		score := 0.0
 		prodNameLower := strings.ToLower(p.Name)
 		prodIDLower := strings.ToLower(p.ID)
+
+		// 0. Budget filter: If user specified budgetMax, reject items exceeding it
+		if budgetMax > 0 && p.BenchmarkPrice > budgetMax {
+			continue
+		}
 
 		// 1. Check for negative qualifier exclusion (e.g., Ultra requested vs non-Ultra)
 		wantsUltra := strings.Contains(targetLower, "ultra")
@@ -57,24 +76,27 @@ func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRec
 			continue
 		}
 
-		// 2. Strict generation / model number matching:
-		// If user specified an explicit numeric generation (e.g. "17", "15", "24"), do not match a different generation (e.g. "16", "25").
-		prodNums := modelNumRegex.FindAllString(prodIDLower, -1)
-		if len(targetNums) > 0 && len(prodNums) > 0 {
+		// 2. Strict generation and model identifier matching (e.g., S25 vs S24, XM5 vs XM4, M3 vs M2, 17 vs 16)
+		prodTokens := extractModelTokens(prodIDLower + " " + prodNameLower)
+		if len(targetTokens) > 0 && len(prodTokens) > 0 {
 			hasOverlap := false
-			for _, tn := range targetNums {
-				for _, pn := range prodNums {
-					if tn == pn {
+			hasConflict := false
+			for _, tt := range targetTokens {
+				for _, pt := range prodTokens {
+					if tt == pt {
 						hasOverlap = true
-						break
+					} else if len(tt) > 1 && len(pt) > 1 && (tt[0] == pt[0] || (tt[len(tt)-1] == pt[len(pt)-1])) {
+						// Conflicting model generation (e.g., s25 vs s24, xm5 vs xm4, m3 vs m2)
+						hasConflict = true
 					}
 				}
 			}
-			if !hasOverlap {
-				// Different explicit generation number -> reject match
+			if hasConflict && !hasOverlap {
 				continue
 			}
-			score += 100
+			if hasOverlap {
+				score += 120
+			}
 		}
 
 		// 3. Exact brand matching
@@ -125,20 +147,25 @@ func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRec
 
 // ResolveProducts matches query entities strictly against verified product data.
 func ResolveProducts(uq UnderstoodQuery) ResolutionResult {
-	catalog := models.VerifiedProductCatalog
+	// Merge seed catalog and database records into a single catalog map
+	catalogMap := make(map[string]models.ProductIntelligenceRecord)
+	for _, p := range models.VerifiedProductCatalog {
+		catalogMap[p.ID] = p
+	}
 
-	// If database is available, hydrate from DB cache if present
 	if database.GormDB != nil {
 		var sqlRecords []models.ProductRecordSQL
 		if err := database.GormDB.Find(&sqlRecords).Error; err == nil && len(sqlRecords) > 0 {
-			var dbRecords []models.ProductIntelligenceRecord
 			for _, r := range sqlRecords {
-				dbRecords = append(dbRecords, r.ToRecord())
-			}
-			if len(dbRecords) > len(catalog) {
-				catalog = dbRecords
+				rec := r.ToRecord()
+				catalogMap[rec.ID] = rec // Merge database records without discarding seed catalog
 			}
 		}
+	}
+
+	catalog := make([]models.ProductIntelligenceRecord, 0, len(catalogMap))
+	for _, p := range catalogMap {
+		catalog = append(catalog, p)
 	}
 
 	var matched []models.ProductIntelligenceRecord
@@ -146,7 +173,7 @@ func ResolveProducts(uq UnderstoodQuery) ResolutionResult {
 
 	if uq.IsComparison && len(uq.ComparisonTargets) > 0 {
 		for _, target := range uq.ComparisonTargets {
-			match := findBestCatalogMatch(target, catalog)
+			match := findBestCatalogMatch(target, catalog, uq.BudgetMax)
 			if match != nil && !seenIDs[match.ID] {
 				seenIDs[match.ID] = true
 				matched = append(matched, *match)
@@ -154,7 +181,7 @@ func ResolveProducts(uq UnderstoodQuery) ResolutionResult {
 		}
 	} else if uq.IsCommercial {
 		// Single product match
-		match := findBestCatalogMatch(uq.OriginalQuery, catalog)
+		match := findBestCatalogMatch(uq.OriginalQuery, catalog, uq.BudgetMax)
 		if match != nil {
 			matched = append(matched, *match)
 		} else if uq.BudgetMax > 0 && uq.Category != "" {
@@ -172,6 +199,40 @@ func ResolveProducts(uq UnderstoodQuery) ResolutionResult {
 				}
 			}
 		}
+	}
+
+	// Strictly enforce budget constraints on EVERY returned product
+	if uq.BudgetMax > 0 || uq.BudgetMin > 0 {
+		var budgetCompliant []models.ProductIntelligenceRecord
+		for _, p := range matched {
+			if uq.BudgetMax > 0 && p.BenchmarkPrice > uq.BudgetMax {
+				continue
+			}
+			if uq.BudgetMin > 0 && p.BenchmarkPrice < uq.BudgetMin {
+				continue
+			}
+			budgetCompliant = append(budgetCompliant, p)
+		}
+
+		// If matched items exceeded budget, fallback to budget-compliant alternatives in category
+		if len(budgetCompliant) == 0 && uq.BudgetMax > 0 && uq.Category != "" {
+			catLower := strings.ToLower(uq.Category)
+			for _, p := range catalog {
+				if strings.Contains(strings.ToLower(p.Category), catLower) {
+					if (uq.BudgetMax == 0 || p.BenchmarkPrice <= uq.BudgetMax) &&
+						(uq.BudgetMin == 0 || p.BenchmarkPrice >= uq.BudgetMin) {
+						if !seenIDs[p.ID] {
+							seenIDs[p.ID] = true
+							budgetCompliant = append(budgetCompliant, p)
+						}
+						if len(budgetCompliant) >= 3 {
+							break
+						}
+					}
+				}
+			}
+		}
+		matched = budgetCompliant
 	}
 
 	res := ResolutionResult{

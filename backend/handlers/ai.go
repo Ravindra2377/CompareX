@@ -415,24 +415,25 @@ func AIResearch(c echo.Context) error {
 	}
 	locDetails := ResolveIndianLocation(cityName, pincode, req.Latitude, req.Longitude)
 
-	// 3. Classify intent: direct_answer, calculation, shopping, or web_search
-	intent := ClassifyQueryIntent(query, mode)
-
-	// 4. Client key & User preferences lookup (matching user: prefix used by Discover)
+	// 3. Client key & User preferences lookup (Ahead of all routes)
 	clientKey := getClientKey(c)
 	var userPrefs *models.UserPreferencesSQL
 	aiMemoryEnabled := true
 	if database.GormDB != nil {
 		var p models.UserPreferencesSQL
 		if err := database.GormDB.Where("user_id = ?", clientKey).First(&p).Error; err == nil {
-			userPrefs = &p
 			if !p.AIMemoryEnabled {
 				aiMemoryEnabled = false
+			} else {
+				userPrefs = &p
 			}
 		}
 	}
 
 	isPersonalized := userPrefs != nil && (userPrefs.SpendingHabit != "" || userPrefs.PreferredBrands != "")
+
+	// 4. Classify intent: direct_answer, calculation, shopping, or web_search
+	intent := ClassifyQueryIntent(query, mode)
 
 	// 5. Redis Cache Check (only for non-personalized, non-multi-turn generic queries)
 	ctx := c.Request().Context()
@@ -471,7 +472,7 @@ func AIResearch(c echo.Context) error {
 	}
 
 	// 6. Synthesize Grounded Research based on classified Intent
-	resp := synthesizeGroundedResearch(ctx, query, mode, locDetails, intent, effectiveHistory, req.ConversationID, userID, isAuth)
+	resp := synthesizeGroundedResearch(ctx, query, mode, locDetails, intent, effectiveHistory, req.ConversationID, userID, isAuth, aiMemoryEnabled)
 
 	// 7. Persist to PostgreSQL if authenticated, GORM configured, and AI memory enabled
 	if isAuth && database.GormDB != nil && aiMemoryEnabled {
@@ -543,25 +544,43 @@ func AIResearchStream(c echo.Context) error {
 	}
 
 	locDetails := ResolveIndianLocation(req.Location, req.Pincode, req.Latitude, req.Longitude)
+
+	// 1. Client key & User preferences lookup (Ahead of all routes)
+	clientKey := getClientKey(c)
+	var userPrefs *models.UserPreferencesSQL
+	aiMemoryEnabled := true
+	if database.GormDB != nil {
+		var p models.UserPreferencesSQL
+		if err := database.GormDB.Where("user_id = ?", clientKey).First(&p).Error; err == nil {
+			if !p.AIMemoryEnabled {
+				aiMemoryEnabled = false
+			} else {
+				userPrefs = &p
+			}
+		}
+	}
+
 	intent := ClassifyQueryIntent(query, mode)
 	apiKey := os.Getenv("GROQ_API_KEY")
 	ctx := c.Request().Context()
 
-	// Gather conversation history for multi-turn context
+	// Gather conversation history for multi-turn context (only if AI memory is enabled)
 	var conversationHistory []map[string]string
-	if len(req.History) > 0 {
-		conversationHistory = req.History
-	} else if isAuth && req.ConversationID > 0 && database.GormDB != nil {
-		var prevMessages []models.Message
-		if err := database.GormDB.Table("messages").
-			Joins("JOIN conversations ON conversations.id = messages.conversation_id").
-			Where("messages.conversation_id = ? AND conversations.user_id = ?", req.ConversationID, userID).
-			Order("messages.created_at ASC").Limit(6).Find(&prevMessages).Error; err == nil {
-			for _, m := range prevMessages {
-				conversationHistory = append(conversationHistory, map[string]string{
-					"role":    m.Role,
-					"content": truncateString(m.Content, 1200),
-				})
+	if aiMemoryEnabled {
+		if len(req.History) > 0 {
+			conversationHistory = req.History
+		} else if isAuth && req.ConversationID > 0 && database.GormDB != nil {
+			var prevMessages []models.Message
+			if err := database.GormDB.Table("messages").
+				Joins("JOIN conversations ON conversations.id = messages.conversation_id").
+				Where("messages.conversation_id = ? AND conversations.user_id = ?", req.ConversationID, userID).
+				Order("messages.created_at ASC").Limit(6).Find(&prevMessages).Error; err == nil {
+				for _, m := range prevMessages {
+					conversationHistory = append(conversationHistory, map[string]string{
+						"role":    m.Role,
+						"content": truncateString(m.Content, 1200),
+					})
+				}
 			}
 		}
 	}
@@ -582,7 +601,7 @@ func AIResearchStream(c echo.Context) error {
 			directResp.Query = query
 			directResp.Mode = mode
 			directResp.Intent = string(intent)
-			if isAuth && database.GormDB != nil {
+			if isAuth && database.GormDB != nil && aiMemoryEnabled {
 				persistConversationTurn(userID, req.ConversationID, query, mode, &directResp)
 			}
 			if fullJSON, err2 := json.Marshal(directResp); err2 == nil {
@@ -621,7 +640,7 @@ func AIResearchStream(c echo.Context) error {
 					c.Response().Flush()
 				}
 			}
-			if isAuth && database.GormDB != nil {
+			if isAuth && database.GormDB != nil && aiMemoryEnabled {
 				persistConversationTurn(userID, req.ConversationID, query, mode, &calcResp)
 			}
 			if fullJSON, err2 := json.Marshal(calcResp); err2 == nil {
@@ -633,23 +652,6 @@ func AIResearchStream(c echo.Context) error {
 	}
 
 	// ── ROUTE 3 & 4: AI Reliability Engine Orchestration ──
-	clientKey := getClientKey(c)
-	var userPrefs *models.UserPreferencesSQL
-	aiMemoryEnabled := true
-	if database.GormDB != nil {
-		var p models.UserPreferencesSQL
-		if err := database.GormDB.Where("user_id = ?", clientKey).First(&p).Error; err == nil {
-			userPrefs = &p
-			if !p.AIMemoryEnabled {
-				aiMemoryEnabled = false
-			}
-		}
-	}
-
-	if !aiMemoryEnabled {
-		conversationHistory = nil
-	}
-
 	orchReq := intelligence.OrchestrationRequest{
 		Query:               query,
 		Mode:                mode,
@@ -969,23 +971,26 @@ func synthesizeGroundedResearch(
 	conversationID uint,
 	userID string,
 	isAuth bool,
+	aiMemoryEnabled bool,
 ) ResearchResponse {
 	// Gather prior conversation context for multi-turn coherence (Strict Ownership Check)
 	var conversationHistory []map[string]string
-	if len(clientHistory) > 0 {
-		conversationHistory = clientHistory
-	} else if isAuth && conversationID > 0 && database.GormDB != nil {
-		var prevMessages []models.Message
-		// Query joins conversations to guarantee user_id matches requester
-		if err := database.GormDB.Table("messages").
-			Joins("JOIN conversations ON conversations.id = messages.conversation_id").
-			Where("messages.conversation_id = ? AND conversations.user_id = ?", conversationID, userID).
-			Order("messages.created_at ASC").Limit(6).Find(&prevMessages).Error; err == nil {
-			for _, m := range prevMessages {
-				conversationHistory = append(conversationHistory, map[string]string{
-					"role":    m.Role,
-					"content": truncateString(m.Content, 400),
-				})
+	if aiMemoryEnabled {
+		if len(clientHistory) > 0 {
+			conversationHistory = clientHistory
+		} else if isAuth && conversationID > 0 && database.GormDB != nil {
+			var prevMessages []models.Message
+			// Query joins conversations to guarantee user_id matches requester
+			if err := database.GormDB.Table("messages").
+				Joins("JOIN conversations ON conversations.id = messages.conversation_id").
+				Where("messages.conversation_id = ? AND conversations.user_id = ?", conversationID, userID).
+				Order("messages.created_at ASC").Limit(6).Find(&prevMessages).Error; err == nil {
+				for _, m := range prevMessages {
+					conversationHistory = append(conversationHistory, map[string]string{
+						"role":    m.Role,
+						"content": truncateString(m.Content, 400),
+					})
+				}
 			}
 		}
 	}
@@ -1032,13 +1037,13 @@ func synthesizeGroundedResearch(
 
 	// ── ROUTE 3 & 4: Universal Product & Web Intelligence Retrieval (AI Reliability Engine) ──
 	var userPrefs *models.UserPreferencesSQL
-	if isAuth && database.GormDB != nil {
+	if isAuth && database.GormDB != nil && aiMemoryEnabled {
 		var p models.UserPreferencesSQL
 		lookupKey := userID
 		if !strings.HasPrefix(lookupKey, "user:") {
 			lookupKey = "user:" + lookupKey
 		}
-		if err := database.GormDB.Where("user_id = ? OR user_id = ?", lookupKey, userID).First(&p).Error; err == nil {
+		if err := database.GormDB.Where("user_id = ? OR user_id = ?", lookupKey, userID).First(&p).Error; err == nil && p.AIMemoryEnabled {
 			userPrefs = &p
 		}
 	}

@@ -14,9 +14,10 @@ import (
 	"comparez/models"
 )
 
-const groqChatURL = "https://api.groq.com/openai/v1/chat/completions"
-
-var aiHTTPClient = &http.Client{Timeout: 90 * time.Second}
+var (
+	groqChatURL  = "https://api.groq.com/openai/v1/chat/completions"
+	aiHTTPClient = &http.Client{Timeout: 90 * time.Second}
+)
 
 // OrchestrationRequest encapsulates all inputs for research orchestration.
 type OrchestrationRequest struct {
@@ -69,6 +70,9 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 	if apiKey == "" {
 		fb := BuildAuthenticFallback(uq, res, searchRes.Sources)
 		fb.Metadata.AIStatus = "no_api_key_deterministic"
+		fb.Metadata.DurationMs = time.Since(start).Milliseconds()
+		fb.Metadata.EstimatedTokens = (len(fb.Summary) + len(fb.DetailedEvidence)) / 4
+		fb.Metadata.ModelTier = "tier_4_fallback"
 		return fb, nil
 	}
 
@@ -77,6 +81,7 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 
 	var finalResp models.ResearchResponse
 	var aiStatus = "primary_stream"
+	var modelTier = "tier_1_primary"
 	var synthesisSucceeded = false
 	var tokensEmittedInPreviousAttempt = false
 
@@ -98,6 +103,9 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 		}
 
 		payload, err := callGroqStreaming(ctx, apiKey, modelName, messages, safeOnToken)
+		if ctx.Err() != nil {
+			return groqSynthesisPayload{}, ctx.Err()
+		}
 		if err != nil || !IsResponseValid(payload.Summary, uq.OriginalQuery) {
 			// If we emitted visible tokens before failing, trigger an explicit reset
 			// so the client clears its token buffer before the next attempt runs!
@@ -125,18 +133,26 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 	// Tier 1: Stream from Primary model (qwen/qwen3.8-27b)
 	primaryModel := GetPrimaryModel()
 	parsed, err := tryStream(primaryModel)
+	if ctx.Err() != nil {
+		return models.ResearchResponse{}, ctx.Err()
+	}
 	if err == nil && IsResponseValid(parsed.Summary, uq.OriginalQuery) {
 		synthesisSucceeded = true
 		aiStatus = "primary_stream"
+		modelTier = "tier_1_primary"
 	} else {
 		log.Printf("[AI Orchestrator] Tier 1 failed (model=%s): %v. Attempting Tier 2...", primaryModel, err)
 
 		// Tier 2: Stream from Secondary model (openai/gpt-oss-20b)
 		secondaryModel := GetSecondaryModel()
 		parsed, err = tryStream(secondaryModel)
+		if ctx.Err() != nil {
+			return models.ResearchResponse{}, ctx.Err()
+		}
 		if err == nil && IsResponseValid(parsed.Summary, uq.OriginalQuery) {
 			synthesisSucceeded = true
 			aiStatus = "secondary_stream"
+			modelTier = "tier_2_secondary"
 		} else {
 			log.Printf("[AI Orchestrator] Tier 2 failed (model=%s): %v. Attempting Tier 3 non-streaming...", secondaryModel, err)
 
@@ -147,9 +163,13 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 
 			// Tier 3: Non-streaming JSON completion
 			parsed, err = tryJSON(primaryModel)
+			if ctx.Err() != nil {
+				return models.ResearchResponse{}, ctx.Err()
+			}
 			if err == nil && IsResponseValid(parsed.Summary, uq.OriginalQuery) {
 				synthesisSucceeded = true
 				aiStatus = "non_streaming_json"
+				modelTier = "tier_3_json"
 				// Emit the full summary token at once if client is listening
 				if req.OnToken != nil && parsed.Summary != "" {
 					req.OnToken(parsed.Summary)
@@ -162,11 +182,17 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 
 	// Tier 4: Fallback Engine if all upstream LLM synthesis failed
 	if !synthesisSucceeded {
+		if ctx.Err() != nil {
+			return models.ResearchResponse{}, ctx.Err()
+		}
 		if tokensEmittedInPreviousAttempt && req.OnReset != nil {
 			req.OnReset()
 		}
 		finalResp = BuildAuthenticFallback(uq, res, searchRes.Sources)
 		finalResp.Metadata.AIStatus = "fallback_engine"
+		finalResp.Metadata.DurationMs = time.Since(start).Milliseconds()
+		finalResp.Metadata.EstimatedTokens = (len(finalResp.Summary) + len(finalResp.DetailedEvidence)) / 4
+		finalResp.Metadata.ModelTier = "tier_4_fallback"
 		return finalResp, nil
 	}
 
@@ -209,6 +235,9 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 			ProductDataStatus: res.ProductDataStatus,
 			SourcesCount:      len(searchRes.Sources),
 			Limitations:       limitations,
+			DurationMs:        time.Since(start).Milliseconds(),
+			EstimatedTokens:   (len(cleanSummary) + len(detailedEvidence)) / 4,
+			ModelTier:         modelTier,
 		},
 	}
 
@@ -245,7 +274,7 @@ func buildPromptMessages(uq UnderstoodQuery, res ResolutionResult, sr SearchResu
 		sb.WriteString("Use [N] citations strictly referencing the source numbers above when asserting facts found in the snippets.\n\n")
 	}
 
-	if req.UserPreferences != nil {
+	if req.UserPreferences != nil && req.UserPreferences.AIMemoryEnabled {
 		sb.WriteString(fmt.Sprintf("CONSUMER PREFERENCES: Priority=%s. Preferred Brands=%s.\n\n",
 			req.UserPreferences.SpendingHabit, req.UserPreferences.PreferredBrands))
 	}
@@ -330,6 +359,12 @@ func callGroqStreaming(ctx context.Context, apiKey, model string, messages []map
 		if n > 0 {
 			lineBuf = append(lineBuf, tmpBuf[:n]...)
 			for {
+				select {
+				case <-ctx.Done():
+					return groqSynthesisPayload{}, ctx.Err()
+				default:
+				}
+
 				nlIdx := bytes.IndexByte(lineBuf, '\n')
 				if nlIdx < 0 {
 					break
@@ -370,6 +405,9 @@ func callGroqStreaming(ctx context.Context, apiKey, model string, messages []map
 			break
 		}
 		if readErr != nil {
+			if ctx.Err() != nil {
+				return groqSynthesisPayload{}, ctx.Err()
+			}
 			if fullContent.Len() > 0 {
 				break
 			}

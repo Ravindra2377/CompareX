@@ -9,6 +9,9 @@ type ExecutionMetadata struct {
 	ProductDataStatus string   `json:"product_data_status"`  // verified, cached, none
 	SourcesCount      int      `json:"sources_count"`
 	Limitations       []string `json:"limitations"`
+	DurationMs        int64    `json:"duration_ms"`
+	EstimatedTokens   int      `json:"estimated_tokens"`
+	ModelTier         string   `json:"model_tier"` // tier_1_primary, tier_2_secondary, tier_3_json, tier_4_fallback
 }
 
 // ResearchRequest defines parameters for synchronous and streaming research requests.
