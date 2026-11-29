@@ -27,6 +27,7 @@ import * as Haptics from "expo-haptics";
 import api from "../config/api";
 import GroqService from "../services/GroqService";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
+import { parseBudgetIntelligence } from "../services/BudgetIntelligenceService";
 import { useAudioRecorder, AudioModule, RecordingPresets } from "expo-audio";
 
 // Categories for universal product discovery
@@ -111,33 +112,6 @@ const SearchScreen = ({ navigation, route }) => {
     return { isComparison: Boolean(termA && termB), termA, termB };
   }, []);
 
-  // Parse budget limit and category hints from user search query
-  const parseBudgetFromQuery = useCallback((text) => {
-    if (!text) return { cleanQuery: "", budgetMax: null, detectedCategory: null };
-    const budgetMatch = text.match(/(?:under|below|budget|within|max|less than)\s*(?:₹|rs\.?|inr)?\s*([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?\s*k?)/i);
-    let budgetMax = null;
-    let cleanQuery = text;
-    if (budgetMatch) {
-      let raw = budgetMatch[1].toLowerCase().replace(/,/g, "").trim();
-      if (raw.endsWith("k")) {
-        budgetMax = parseFloat(raw.slice(0, -1)) * 1000;
-      } else {
-        budgetMax = parseFloat(raw);
-      }
-      cleanQuery = text.replace(budgetMatch[0], "").replace(/\s+/g, " ").trim();
-    }
-
-    let detectedCategory = null;
-    const lower = text.toLowerCase();
-    if (lower.includes("phone") || lower.includes("mobile") || lower.includes("smartphone")) detectedCategory = "Smartphones";
-    else if (lower.includes("headphone") || lower.includes("earphone") || lower.includes("earbuds") || lower.includes("audio")) detectedCategory = "Headphones";
-    else if (lower.includes("laptop") || lower.includes("macbook")) detectedCategory = "Laptops & Computing";
-    else if (lower.includes("oil") || lower.includes("food") || lower.includes("grocery")) detectedCategory = "Groceries & Nutrition";
-    else if (lower.includes("air fryer") || lower.includes("appliance")) detectedCategory = "Home Appliances";
-
-    return { cleanQuery: cleanQuery || text, budgetMax, detectedCategory };
-  }, []);
-
   const handleSearch = useCallback(
     async (searchTerm) => {
       const q = (searchTerm || query).trim();
@@ -146,15 +120,15 @@ const SearchScreen = ({ navigation, route }) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
       const compIntent = parseComparisonQuery(q);
-      const { cleanQuery, budgetMax, detectedCategory } = parseBudgetFromQuery(q);
+      const { cleanQuery, budgetMin, budgetMax, detectedCategory } = parseBudgetIntelligence(q);
       const targetCategory = selectedCategory !== "All" ? selectedCategory : (detectedCategory || undefined);
 
       try {
         if (compIntent.isComparison) {
           // Discover products for both terms in parallel with budget constraint
           const [prodsA, prodsB] = await Promise.all([
-            ProductIntelligenceService.discoverProducts({ query: compIntent.termA, budget_max: budgetMax }),
-            ProductIntelligenceService.discoverProducts({ query: compIntent.termB, budget_max: budgetMax }),
+            ProductIntelligenceService.discoverProducts({ query: compIntent.termA, budget_min: budgetMin, budget_max: budgetMax }),
+            ProductIntelligenceService.discoverProducts({ query: compIntent.termB, budget_min: budgetMin, budget_max: budgetMax }),
           ]);
           const combined = [];
           if (prodsA && prodsA[0]) combined.push(prodsA[0]);
@@ -171,6 +145,7 @@ const SearchScreen = ({ navigation, route }) => {
             const prods = await ProductIntelligenceService.discoverProducts({
               query: cleanQuery || q,
               category: targetCategory,
+              budget_min: budgetMin,
               budget_max: budgetMax,
             });
             setResults(prods || []);
@@ -180,6 +155,7 @@ const SearchScreen = ({ navigation, route }) => {
           const prods = await ProductIntelligenceService.discoverProducts({
             query: cleanQuery || q,
             category: targetCategory,
+            budget_min: budgetMin,
             budget_max: budgetMax,
           });
           setResults(prods || []);
@@ -198,7 +174,7 @@ const SearchScreen = ({ navigation, route }) => {
         useNativeDriver: true,
       }).start();
     },
-    [query, parseComparisonQuery, parseBudgetFromQuery, selectedCategory, searchAnimation],
+    [query, parseComparisonQuery, selectedCategory, searchAnimation],
   );
 
   // Dynamic discovery on category change or initial load
@@ -540,12 +516,22 @@ const SearchScreen = ({ navigation, route }) => {
             </TouchableOpacity>
           </View>
 
-          <View style={styles.sourceDisclaimer}>
-            <Ionicons name="shield-checkmark-outline" size={12} color="#10B981" />
-            <Text style={[styles.sourceText, { color: themeColors.textTertiary }]}>
-              {item.verification_status || item.verificationStatus || "Verified Specifications"}
-            </Text>
-          </View>
+          {(() => {
+            const hasSources = (Array.isArray(item.source_links) && item.source_links.length > 0) ||
+              (Array.isArray(item.sourceLinks) && item.sourceLinks.length > 0);
+            const isVerified = (item.verification_status || item.verificationStatus || "").toLowerCase().includes("verified") && hasSources;
+            const statusText = isVerified
+              ? (item.verification_status || item.verificationStatus || "Verified Specifications")
+              : (item.verification_status || item.verificationStatus || "Synthesized Market Estimate");
+            return (
+              <View style={styles.sourceDisclaimer}>
+                <Ionicons name={isVerified ? "shield-checkmark-outline" : "information-circle-outline"} size={12} color={isVerified ? "#10B981" : "#D97706"} />
+                <Text style={[styles.sourceText, { color: isVerified ? themeColors.textTertiary : "#D97706" }]}>
+                  {statusText}
+                </Text>
+              </View>
+            );
+          })()}
         </View>
       </TouchableOpacity>
     );

@@ -29,6 +29,7 @@ import MarkdownRenderer from "../components/MarkdownRenderer";
 import VisualShoppingModal from "../components/VisualShoppingModal";
 import VisualIntelligenceService from "../services/VisualIntelligenceService";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
+import { parseBudgetIntelligence } from "../services/BudgetIntelligenceService";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
@@ -47,27 +48,13 @@ const RESEARCH_STEPS = [
 ];
 
 function extractBudgetAndCategory(text) {
-  if (!text) return { budgetMax: null, category: null };
-  const budgetMatch = text.match(/(?:under|below|budget|within|max|less than)\s*(?:₹|rs\.?|inr)?\s*([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?\s*k?)/i);
-  let budgetMax = null;
-  if (budgetMatch) {
-    let raw = budgetMatch[1].toLowerCase().replace(/,/g, "").trim();
-    if (raw.endsWith("k")) {
-      budgetMax = parseFloat(raw.slice(0, -1)) * 1000;
-    } else {
-      budgetMax = parseFloat(raw);
-    }
-  }
-  let category = null;
-  const lower = text.toLowerCase();
-  if (lower.includes("phone") || lower.includes("mobile") || lower.includes("smartphone")) category = "Smartphones";
-  else if (lower.includes("headphone") || lower.includes("earphone") || lower.includes("earbuds") || lower.includes("audio")) category = "Headphones";
-  else if (lower.includes("laptop") || lower.includes("macbook")) category = "Laptops";
-  else if (lower.includes("oil") || lower.includes("food") || lower.includes("grocery")) category = "Nutrition";
-  else if (lower.includes("air fryer") || lower.includes("appliance")) category = "Appliances";
-  else if (lower.includes("ev") || lower.includes("car")) category = "Automotive";
-
-  return { budgetMax, category };
+  const parsed = parseBudgetIntelligence(text);
+  return {
+    budgetMin: parsed.budgetMin,
+    budgetMax: parsed.budgetMax,
+    category: parsed.detectedCategory,
+    cleanQuery: parsed.cleanQuery,
+  };
 }
 
 const AIResearchScreen = ({ navigation, route }) => {
@@ -467,8 +454,27 @@ const AIResearchScreen = ({ navigation, route }) => {
           };
         }
       } else {
+        // Conversational memory enrichment: Check if prompt refers to previous product or visual identification
+        let queryToSend = promptText;
+        const lowerPrompt = promptText.toLowerCase();
+        const isFollowUp = /\b(it|this|that|its|these|the product|the item|compare with|compare to|vs|versus|better than|alternative|battery|anc|warranty|price|specs)\b/i.test(lowerPrompt);
+
+        if (isFollowUp && historyRef.current.length > 0) {
+          for (let i = historyRef.current.length - 1; i >= 0; i--) {
+            const prevMsg = historyRef.current[i];
+            if (prevMsg.role === "assistant" && prevMsg.content) {
+              const match = prevMsg.content.match(/(?:Visual Identification:\s*([^\n]+)|###\s*([^\n]+)|\*\*([^*]+)\*\*)/i);
+              const foundSubject = match ? (match[1] || match[2] || match[3] || "").trim() : "";
+              if (foundSubject && !lowerPrompt.includes(foundSubject.toLowerCase())) {
+                queryToSend = `${promptText} (Context: referring to ${foundSubject})`;
+                break;
+              }
+            }
+          }
+        }
+
         result = await GroqService.researchStream(
-          promptText,
+          queryToSend,
           activeMode,
           conversationHistory,
           { ...locationInfo, conversationId },
@@ -496,12 +502,13 @@ const AIResearchScreen = ({ navigation, route }) => {
         );
 
         // Budget extraction & product intelligence fallback
-        const { budgetMax, category } = extractBudgetAndCategory(promptText);
-        if (budgetMax || category || activeMode === "shopping" || activeMode === "compare") {
+        const { budgetMin, budgetMax, category, cleanQuery } = extractBudgetAndCategory(promptText);
+        if (budgetMax || budgetMin || category || activeMode === "shopping" || activeMode === "compare") {
           try {
             const discovered = await ProductIntelligenceService.discoverProducts({
-              query: promptText,
+              query: cleanQuery || promptText,
               category,
+              budget_min: budgetMin,
               budget_max: budgetMax,
             });
             if (discovered && discovered.length > 0) {

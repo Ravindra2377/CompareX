@@ -508,7 +508,11 @@ func discoverLocalOrWeb(ctx context.Context, req models.ProductDiscoveryRequest)
 	}
 	productsMu.RUnlock()
 
-	var matched []models.ProductIntelligenceRecord
+	type scoredProduct struct {
+		prod  models.ProductIntelligenceRecord
+		score float64
+	}
+	var scoredList []scoredProduct
 
 	for _, prod := range candidates {
 		// Category match
@@ -526,7 +530,7 @@ func discoverLocalOrWeb(ctx context.Context, req models.ProductDiscoveryRequest)
 			}
 		}
 
-		// Strict Budget enforcement
+		// Strict Budget enforcement (Range, Min, Max)
 		if req.BudgetMin > 0 && prod.BenchmarkPrice < req.BudgetMin {
 			continue
 		}
@@ -534,55 +538,90 @@ func discoverLocalOrWeb(ctx context.Context, req models.ProductDiscoveryRequest)
 			continue
 		}
 
-		// Query match
+		score := 0.0
+		prodNameLower := strings.ToLower(prod.Name)
+		prodIDLower := strings.ToLower(prod.ID)
+
 		if queryLower != "" {
-			inName := strings.Contains(strings.ToLower(prod.Name), queryLower)
-			inBrand := strings.Contains(strings.ToLower(prod.Brand), queryLower)
-			inCat := strings.Contains(strings.ToLower(prod.Category), queryLower)
-			inOverview := strings.Contains(strings.ToLower(prod.Overview), queryLower)
-
-			inSpecs := false
-			for _, spec := range prod.Specifications {
-				if strings.Contains(strings.ToLower(spec.Feature), queryLower) ||
-					strings.Contains(strings.ToLower(spec.Value), queryLower) {
-					inSpecs = true
-					break
-				}
+			// Exact model alias matching for consumer convenience
+			if (queryLower == "xm5" || queryLower == "wh-1000xm5" || queryLower == "wh1000xm5" || queryLower == "sony xm5") && strings.Contains(prodIDLower, "wh1000xm5") {
+				score += 150
+			} else if (queryLower == "s25" || queryLower == "galaxy s25" || queryLower == "s25 ultra") && strings.Contains(prodIDLower, "galaxy-s25") {
+				score += 150
+			} else if (queryLower == "m3" || queryLower == "macbook m3" || queryLower == "macbook air") && strings.Contains(prodIDLower, "macbook-air-m3") {
+				score += 150
+			} else if (queryLower == "punch ev" || queryLower == "tata punch" || queryLower == "punch") && strings.Contains(prodIDLower, "punch-ev") {
+				score += 150
+			} else if (queryLower == "qc ultra" || queryLower == "bose ultra") && strings.Contains(prodIDLower, "qc-ultra") {
+				score += 150
+			} else if (queryLower == "air fryer" || queryLower == "philips fryer") && strings.Contains(prodIDLower, "air-fryer") {
+				score += 150
+			} else if (queryLower == "mustard oil" || queryLower == "two brothers" || queryLower == "kachi ghani") && strings.Contains(prodIDLower, "mustard-oil") {
+				score += 150
 			}
 
-			inUsage := false
-			for _, uc := range prod.SuitableUseCases {
-				if strings.Contains(strings.ToLower(uc), queryLower) {
-					inUsage = true
-					break
-				}
+			if prodNameLower == queryLower {
+				score += 100
+			} else if strings.HasPrefix(prodNameLower, queryLower) {
+				score += 70
+			} else if strings.Contains(prodNameLower, queryLower) {
+				score += 50
+			} else if strings.EqualFold(prod.Brand, queryLower) {
+				score += 40
 			}
 
+			// Token level match
 			queryTokens := strings.Fields(queryLower)
-			tokenMatch := false
 			for _, token := range queryTokens {
-				if len(token) > 2 {
-					if strings.Contains(strings.ToLower(prod.Name), token) ||
-						strings.Contains(strings.ToLower(prod.Overview), token) ||
-						strings.Contains(strings.ToLower(prod.Category), token) {
-						tokenMatch = true
-						break
-					}
-					for _, uc := range prod.SuitableUseCases {
-						if strings.Contains(strings.ToLower(uc), token) {
-							tokenMatch = true
-							break
+				if len(token) > 1 {
+					if strings.Contains(prodNameLower, token) {
+						score += 15
+					} else if strings.Contains(strings.ToLower(prod.Brand), token) {
+						score += 10
+					} else if strings.Contains(strings.ToLower(prod.Category), token) {
+						score += 5
+					} else {
+						for _, spec := range prod.Specifications {
+							if strings.Contains(strings.ToLower(spec.Feature), token) || strings.Contains(strings.ToLower(spec.Value), token) {
+								score += 8
+								break
+							}
 						}
 					}
 				}
 			}
 
-			if !inName && !inBrand && !inCat && !inOverview && !inSpecs && !inUsage && !tokenMatch {
+			if score <= 0 {
 				continue
 			}
+		} else {
+			score = 10.0
 		}
 
-		matched = append(matched, prod)
+		// Source verification validation: check whether authentic OEM or test sources exist
+		hasVerifiedEvidence := false
+		for _, src := range prod.SourceLinks {
+			if src.URL != "" && (src.VerificationType != "" || src.Domain != "") {
+				hasVerifiedEvidence = true
+				break
+			}
+		}
+		if !hasVerifiedEvidence {
+			prod.VerificationStatus = "Synthesized Market Estimate"
+		} else if prod.VerificationStatus == "" {
+			prod.VerificationStatus = "Verified Specifications"
+		}
+
+		scoredList = append(scoredList, scoredProduct{prod: prod, score: score})
+	}
+
+	sort.Slice(scoredList, func(i, j int) bool {
+		return scoredList[i].score > scoredList[j].score
+	})
+
+	var matched []models.ProductIntelligenceRecord
+	for _, sp := range scoredList {
+		matched = append(matched, sp.prod)
 	}
 
 	// 2. If no local products match or query requires external search, perform live web retrieval

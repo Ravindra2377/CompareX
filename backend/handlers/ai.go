@@ -44,6 +44,15 @@ var allowedChatModels = map[string]bool{
 	"llama-3.2-90b-vision-preview": true,
 }
 
+func getGroqChatModel() string {
+	if m := os.Getenv("GROQ_CHAT_MODEL"); m != "" {
+		if allowedChatModels[m] {
+			return m
+		}
+	}
+	return "llama-3.3-70b-versatile"
+}
+
 var citationRegex = regexp.MustCompile(`\[(\d+)\]`)
 
 // ─── Abuse Prevention & Rate Limiting ─────────────────────────────────────────
@@ -564,7 +573,7 @@ func AIResearchStream(c echo.Context) error {
 			for _, m := range prevMessages {
 				conversationHistory = append(conversationHistory, map[string]string{
 					"role":    m.Role,
-					"content": truncateString(m.Content, 400),
+					"content": truncateString(m.Content, 1200),
 				})
 			}
 		}
@@ -736,7 +745,7 @@ CRITICAL RULES:
 		if content := strings.TrimSpace(h["content"]); content != "" {
 			messages = append(messages, map[string]string{
 				"role":    h["role"],
-				"content": truncateString(content, 400),
+				"content": truncateString(content, 1200),
 			})
 		}
 	}
@@ -752,11 +761,11 @@ CRITICAL RULES:
 // The full accumulated text is parsed at the end to build the complete ResearchResponse.
 func callGroqStream(ctx context.Context, apiKey string, messages []map[string]string, onToken func(string)) (ResearchResponse, error) {
 	payload := map[string]interface{}{
-		"model":       "openai/gpt-oss-20b",
+		"model":       getGroqChatModel(),
 		"messages":    messages,
 		"stream":      true,
 		"temperature": 0.2,
-		"max_tokens":  750,
+		"max_tokens":  850,
 	}
 
 	bodyBytes, err := json.Marshal(payload)
@@ -1081,7 +1090,7 @@ Output valid JSON only with keys:
 		if content := strings.TrimSpace(h["content"]); content != "" {
 			messages = append(messages, map[string]string{
 				"role":    h["role"],
-				"content": truncateString(content, 400),
+				"content": truncateString(content, 1200),
 			})
 		}
 	}
@@ -1210,7 +1219,7 @@ CRITICAL PRODUCT INTELLIGENCE & CITATION RULES:
 		if content := strings.TrimSpace(h["content"]); content != "" {
 			messages = append(messages, map[string]string{
 				"role":    h["role"],
-				"content": truncateString(content, 400),
+				"content": truncateString(content, 1200),
 			})
 		}
 	}
@@ -1224,11 +1233,11 @@ CRITICAL PRODUCT INTELLIGENCE & CITATION RULES:
 
 func callGroqJSON(ctx context.Context, apiKey string, messages []map[string]string) (ResearchResponse, error) {
 	payload := map[string]interface{}{
-		"model":           "openai/gpt-oss-20b",
+		"model":           getGroqChatModel(),
 		"messages":        messages,
 		"response_format": map[string]string{"type": "json_object"},
 		"temperature":     0.2,
-		"max_tokens":      750,
+		"max_tokens":      850,
 	}
 
 	bodyBytes, err := json.Marshal(payload)

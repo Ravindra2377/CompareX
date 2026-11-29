@@ -187,12 +187,21 @@ const ProductIntelligenceScreen = ({ route, navigation }) => {
                 {product.category}
               </Text>
             </View>
-            <View style={styles.verifiedBadge}>
-              <Ionicons name="shield-checkmark" size={13} color="#10B981" />
-              <Text style={styles.verifiedBadgeText}>
-                {product.verification_status || "Verified Specifications"}
-              </Text>
-            </View>
+            {(() => {
+              const hasSources = Array.isArray(product.source_links) && product.source_links.length > 0;
+              const isVerified = (product.verification_status || "").toLowerCase().includes("verified") && hasSources;
+              const statusText = isVerified
+                ? (product.verification_status || "Verified Specifications")
+                : (product.verification_status || "Synthesized Market Estimate");
+              return (
+                <View style={[styles.verifiedBadge, { backgroundColor: isVerified ? "rgba(16, 185, 129, 0.12)" : "rgba(245, 158, 11, 0.12)" }]}>
+                  <Ionicons name={isVerified ? "shield-checkmark" : "information-circle"} size={13} color={isVerified ? "#10B981" : "#D97706"} />
+                  <Text style={[styles.verifiedBadgeText, { color: isVerified ? "#10B981" : "#D97706" }]}>
+                    {statusText}
+                  </Text>
+                </View>
+              );
+            })()}
           </View>
         </View>
 

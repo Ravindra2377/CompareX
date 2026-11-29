@@ -66,6 +66,14 @@ jest.mock("expo-image-picker", () => ({
   MediaTypeOptions: { Images: "Images" },
 }));
 
+jest.mock("expo-camera", () => ({
+  CameraView: "CameraView",
+  useCameraPermissions: () => [
+    { granted: true, canAskAgain: true, status: "granted" },
+    jest.fn().mockResolvedValue({ granted: true, status: "granted" }),
+  ],
+}));
+
 // Standard React Native mocks are provided by react-native/jest/setup above
 
 jest.mock("@react-native-async-storage/async-storage", () => ({

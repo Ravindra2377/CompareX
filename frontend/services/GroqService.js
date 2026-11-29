@@ -13,9 +13,9 @@ import { secureStorage } from "./secureStorage";
 const PROXY_CHAT_URL = `${API_URL}/ai/chat`;
 const PROXY_AUDIO_URL = `${API_URL}/ai/transcribe`;
 
-const MODELS = {
-  fast: "openai/gpt-oss-20b",
-  smart: "openai/gpt-oss-120b",
+export const MODELS = {
+  fast: "llama-3.1-8b-instant",
+  smart: "llama-3.3-70b-versatile",
   whisper: "whisper-large-v3-turbo",
 };
 

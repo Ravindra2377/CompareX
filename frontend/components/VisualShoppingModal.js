@@ -22,6 +22,7 @@ import VisualIntelligenceService, {
   VISUAL_CAPABILITIES,
   VISUAL_MODES,
 } from "../services/VisualIntelligenceService";
+import LiveBarcodeScannerModal from "./LiveBarcodeScannerModal";
 
 export default function VisualShoppingModal({ visible, onClose, onSelectVisualTask }) {
   const { themeColors, isDark } = useTheme();
@@ -32,6 +33,7 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
   const [zeroRetention, setZeroRetention] = useState(true);
   const [barcodeInputVisible, setBarcodeInputVisible] = useState(false);
   const [barcodeText, setBarcodeText] = useState("");
+  const [liveScannerOpen, setLiveScannerOpen] = useState(false);
 
   // Submit direct barcode input with GTIN checksum validation
   const handleBarcodeSubmit = (customCode) => {
@@ -203,6 +205,7 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
     setIsAnalyzing(false);
     setBarcodeInputVisible(false);
     setBarcodeText("");
+    setLiveScannerOpen(false);
   };
 
   return (
@@ -377,7 +380,13 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
                   <TouchableOpacity
                     style={[styles.cameraActionBtn, { backgroundColor: cap.badgeColor }]}
                     activeOpacity={0.8}
-                    onPress={() => handleCaptureCamera(cap)}
+                    onPress={() => {
+                      if (cap.id === VISUAL_MODES.BARCODE_LOOKUP) {
+                        setLiveScannerOpen(true);
+                      } else {
+                        handleCaptureCamera(cap);
+                      }
+                    }}
                   >
                     <Ionicons name="camera" size={14} color="#FFFFFF" />
                     <Text style={styles.actionBtnText}>
@@ -509,6 +518,15 @@ export default function VisualShoppingModal({ visible, onClose, onSelectVisualTa
             </Text>
           </View>
         </ScrollView>
+
+        <LiveBarcodeScannerModal
+          visible={liveScannerOpen}
+          onClose={() => setLiveScannerOpen(false)}
+          onBarcodeScanned={(scannedCode) => {
+            setLiveScannerOpen(false);
+            handleBarcodeSubmit(scannedCode);
+          }}
+        />
       </SafeAreaView>
     </Modal>
   );

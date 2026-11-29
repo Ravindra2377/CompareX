@@ -394,20 +394,63 @@ const ProductIntelligenceService = {
     }
 
     if (query) {
-      list = list.filter((p) => {
-        const inName = p.name?.toLowerCase().includes(query);
-        const inBrand = p.brand?.toLowerCase().includes(query);
-        const inCat = p.category?.toLowerCase().includes(query);
-        const inOverview = p.overview?.toLowerCase().includes(query);
-        const inUseCases = p.suitable_use_cases?.some((u) =>
-          u.toLowerCase().includes(query)
-        );
-        return inName || inBrand || inCat || inOverview || inUseCases;
+      list = list
+        .map((p) => {
+          let score = 0;
+          const pName = p.name?.toLowerCase() || "";
+          const pId = p.id?.toLowerCase() || "";
+          const pBrand = p.brand?.toLowerCase() || "";
+
+          // Exact model alias matching
+          if ((query === "xm5" || query === "wh-1000xm5" || query === "wh1000xm5" || query === "sony xm5") && pId.includes("wh1000xm5")) {
+            score += 150;
+          } else if ((query === "s25" || query === "galaxy s25" || query === "s25 ultra") && pId.includes("galaxy-s25")) {
+            score += 150;
+          } else if ((query === "m3" || query === "macbook m3" || query === "macbook air") && pId.includes("macbook-air-m3")) {
+            score += 150;
+          } else if ((query === "punch ev" || query === "tata punch" || query === "punch") && pId.includes("punch-ev")) {
+            score += 150;
+          } else if ((query === "qc ultra" || query === "bose ultra") && pId.includes("qc-ultra")) {
+            score += 150;
+          } else if ((query === "air fryer" || query === "philips fryer") && pId.includes("air-fryer")) {
+            score += 150;
+          } else if ((query === "mustard oil" || query === "two brothers" || query === "kachi ghani") && pId.includes("mustard-oil")) {
+            score += 150;
+          }
+
+          if (pName === query) score += 100;
+          else if (pName.startsWith(query)) score += 70;
+          else if (pName.includes(query)) score += 50;
+          else if (pBrand === query) score += 40;
+
+          const queryTokens = query.split(/\s+/);
+          for (const token of queryTokens) {
+            if (token.length > 1) {
+              if (pName.includes(token)) score += 15;
+              else if (pBrand.includes(token)) score += 10;
+              else if (p.category?.toLowerCase().includes(token)) score += 5;
+              else if (p.overview?.toLowerCase().includes(token)) score += 4;
+              else if (p.suitable_use_cases?.some((u) => u.toLowerCase().includes(token))) score += 4;
+            }
+          }
+
+          // Source verification validation: check whether authentic OEM or test sources exist
+          const hasVerifiedEvidence = Array.isArray(p.source_links) && p.source_links.some((s) => s.url && (s.verification_type || s.domain));
+          const verification_status = hasVerifiedEvidence ? (p.verification_status || "Verified Specifications") : "Synthesized Market Estimate";
+
+          return { ...p, verification_status, _score: score };
+        })
+        .filter((p) => p._score > 0)
+        .sort((a, b) => b._score - a._score);
+    } else {
+      list = list.map((p) => {
+        const hasVerifiedEvidence = Array.isArray(p.source_links) && p.source_links.some((s) => s.url && (s.verification_type || s.domain));
+        const verification_status = hasVerifiedEvidence ? (p.verification_status || "Verified Specifications") : "Synthesized Market Estimate";
+        return { ...p, verification_status };
       });
     }
 
     // Return filtered list (empty if no products match the query or budget)
-    // Only return the full catalog if no search/filter criteria was specified
     const hasFilter = Boolean(query || (cat && cat !== "all") || budgetMax || budgetMin);
     if (hasFilter) {
       return list;
