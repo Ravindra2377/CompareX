@@ -20,6 +20,7 @@ import { useTheme } from "../context/ThemeContext";
 import * as Haptics from "expo-haptics";
 import GroqService from "../services/GroqService";
 import { AppButton, Badge, PriceTag, RatingRow } from "../components/SharedUI";
+import WhereToBuy from "../components/WhereToBuy";
 import api from "../config/api";
 import Svg, { Circle, Line, Polyline } from "react-native-svg";
 
@@ -477,6 +478,8 @@ const ProductDetailScreen = ({ route, navigation }) => {
               onChangeDays={setHistoryDays}
               themeColors={themeColors}
             />
+
+            <WhereToBuy product={product} query={displayTitle} />
 
             {/* AI Insight */}
             <View style={[styles.aiInsightCard, { backgroundColor: themeColors.aubergineSoft, marginTop: SPACING.lg }]}>

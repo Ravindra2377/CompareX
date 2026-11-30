@@ -27,6 +27,7 @@ import ConversationService from "../services/ConversationService";
 import BrandHeader from "../components/BrandHeader";
 import MarkdownRenderer from "../components/MarkdownRenderer";
 import VisualShoppingModal from "../components/VisualShoppingModal";
+import WhereToBuy from "../components/WhereToBuy";
 import VisualIntelligenceService from "../services/VisualIntelligenceService";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
 import { parseBudgetIntelligence } from "../services/BudgetIntelligenceService";
@@ -1353,6 +1354,13 @@ const AIResearchScreen = ({ navigation, route }) => {
                               Inspect Specs
                             </Text>
                           </TouchableOpacity>
+
+                          <WhereToBuy
+                            product={p}
+                            compact
+                            maxItems={3}
+                            onOpenUrl={(url, title) => navigation.navigate("InAppBrowser", { url, title })}
+                          />
                         </View>
                       ))}
                     </ScrollView>

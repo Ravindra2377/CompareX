@@ -19,6 +19,7 @@ import { useTheme } from "../context/ThemeContext";
 import { WishlistContext } from "../context/WishlistContext";
 import { FONTS, SPACING, RADIUS, SHADOWS } from "../config/theme";
 import ScreenHeader from "../components/ScreenHeader";
+import WhereToBuy from "../components/WhereToBuy";
 import * as Haptics from "expo-haptics";
 
 import ConversationService from "../services/ConversationService";
@@ -723,6 +724,8 @@ const LibraryScreen = ({ navigation }) => {
             </Text>
           </TouchableOpacity>
         </View>
+
+        <WhereToBuy product={item} query={name} brand={brand} compact />
       </TouchableOpacity>
     );
   };

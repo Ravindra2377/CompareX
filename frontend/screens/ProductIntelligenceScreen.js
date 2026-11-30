@@ -17,6 +17,7 @@ import { COLORS, SPACING, RADIUS, FONTS, SHADOWS } from "../config/theme";
 import { useTheme } from "../context/ThemeContext";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
 import SpecificationTable from "../components/SpecificationTable";
+import WhereToBuy from "../components/WhereToBuy";
 
 const ProductIntelligenceScreen = ({ route, navigation }) => {
   const { themeColors, isDark } = useTheme();
@@ -232,6 +233,11 @@ const ProductIntelligenceScreen = ({ route, navigation }) => {
               </Text>
             </View>
           </View>
+        </View>
+
+        {/* Where to Buy (V10.6 Validated Merchant Links) */}
+        <View style={styles.section}>
+          <WhereToBuy product={product} />
         </View>
 
         {/* Overview */}

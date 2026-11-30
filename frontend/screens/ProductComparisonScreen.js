@@ -16,6 +16,7 @@ import { COLORS, SPACING, RADIUS, FONTS, SHADOWS } from "../config/theme";
 import { useTheme } from "../context/ThemeContext";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
 import RecommendationCard from "../components/RecommendationCard";
+import WhereToBuy from "../components/WhereToBuy";
 
 const CATEGORY_DEFAULT_WEIGHTS = {
   Headphones: [
@@ -335,6 +336,16 @@ const ProductComparisonScreen = ({ route, navigation }) => {
               </Text>
             </View>
           ) : null}
+
+          {/* Where to Buy per compared product */}
+          {products.map((prod) => (
+            <View key={`wtb-${prod.id}`} style={{ paddingHorizontal: SPACING.md, marginTop: SPACING.sm }}>
+              <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.textSecondary, marginBottom: 2 }]}>
+                {prod.name}
+              </Text>
+              <WhereToBuy product={prod} compact />
+            </View>
+          ))}
 
           <View style={{ height: 100 }} />
         </ScrollView>

@@ -21,6 +21,7 @@ import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "../components/Icon";
 import SearchBar from "../components/SearchBar";
+import WhereToBuy from "../components/WhereToBuy";
 import { COLORS, SPACING, RADIUS, FONTS, SHADOWS } from "../config/theme";
 import { useTheme } from "../context/ThemeContext";
 import * as Haptics from "expo-haptics";
@@ -541,6 +542,8 @@ const SearchScreen = ({ navigation, route }) => {
               </View>
             );
           })()}
+
+          <WhereToBuy product={item} compact />
         </View>
       </TouchableOpacity>
     );
