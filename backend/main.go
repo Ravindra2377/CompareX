@@ -43,6 +43,9 @@ func main() {
 	// Initialize Database
 	database.Connect()
 
+	// Keep live Discover headlines fresh in the background (never blocks requests).
+	handlers.StartLiveDiscoverWorker()
+
 	// Initialize Meilisearch
 	search.Connect()
 

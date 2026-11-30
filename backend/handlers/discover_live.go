@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"comparez/database"
 	"comparez/models"
 )
 
@@ -46,11 +47,14 @@ const (
 	liveMaxPerSource    = 8
 	liveMaxAge          = 7 * 24 * time.Hour
 	liveMaxBodyBytes    = 2 << 20
-	liveIndexCapacity   = 500
 	liveExcerptMaxRunes = 220
 )
 
 var (
+	liveIndexCapacity = 500
+	liveWorkerOnce    sync.Once
+	liveRefreshMu     sync.Mutex
+
 	liveMu        sync.Mutex
 	liveCache     []models.DiscoverArticle
 	liveExpiresAt time.Time
@@ -130,35 +134,93 @@ func liveFeedSources() []liveFeedSource {
 	return out
 }
 
-// getLiveDiscoverArticles returns cached live articles, refreshing them when stale.
-// On refresh failure the previous articles keep being served.
+// getLiveDiscoverArticles returns the cached live articles immediately. It never
+// performs network I/O, so a slow publisher can't block user requests; the
+// background worker (StartLiveDiscoverWorker) keeps the cache fresh.
 func getLiveDiscoverArticles() []models.DiscoverArticle {
 	if !liveDiscoverEnabled() {
 		return nil
 	}
-
 	liveMu.Lock()
 	defer liveMu.Unlock()
+	return append([]models.DiscoverArticle(nil), liveCache...)
+}
 
-	if time.Now().Before(liveExpiresAt) {
-		return append([]models.DiscoverArticle(nil), liveCache...)
+// StartLiveDiscoverWorker refreshes live feeds now and then every liveFeedTTL.
+func StartLiveDiscoverWorker() {
+	if !liveDiscoverEnabled() {
+		return
 	}
+	liveWorkerOnce.Do(func() {
+		go func() {
+			refreshLiveDiscoverArticles()
+			ticker := time.NewTicker(liveFeedTTL)
+			defer ticker.Stop()
+			for range ticker.C {
+				refreshLiveDiscoverArticles()
+			}
+		}()
+	})
+}
+
+// refreshLiveDiscoverArticles fetches feeds and swaps the cache. On total failure
+// the previous articles keep being served.
+func refreshLiveDiscoverArticles() {
+	liveRefreshMu.Lock()
+	defer liveRefreshMu.Unlock()
 
 	fresh := fetchLiveArticles()
-	if len(fresh) > 0 {
-		liveCache = fresh
-		liveExpiresAt = time.Now().Add(liveFeedTTL)
-		for _, a := range fresh {
-			if len(liveIndex) >= liveIndexCapacity {
-				break
-			}
-			liveIndex[a.ID] = a
-		}
-	} else {
-		// Back off briefly instead of hammering failing sources on every request.
-		liveExpiresAt = time.Now().Add(liveFeedFailureTTL)
+	if len(fresh) == 0 {
+		return
 	}
-	return append([]models.DiscoverArticle(nil), liveCache...)
+
+	liveMu.Lock()
+	liveCache = fresh
+	liveExpiresAt = time.Now().Add(liveFeedTTL)
+	freshIDs := make(map[string]bool, len(fresh))
+	for _, a := range fresh {
+		freshIDs[a.ID] = true
+		liveIndex[a.ID] = a
+	}
+	evictLiveIndexLocked(freshIDs)
+	liveMu.Unlock()
+
+	persistLiveArticles(fresh)
+}
+
+// evictLiveIndexLocked drops the oldest non-current entries once the index exceeds its capacity.
+// Caller must hold liveMu.
+func evictLiveIndexLocked(keep map[string]bool) {
+	for len(liveIndex) > liveIndexCapacity {
+		oldestID := ""
+		oldest := ""
+		for id, a := range liveIndex {
+			if keep[id] {
+				continue
+			}
+			if oldestID == "" || a.PublishedAt < oldest {
+				oldestID, oldest = id, a.PublishedAt
+			}
+		}
+		if oldestID == "" {
+			return
+		}
+		delete(liveIndex, oldestID)
+	}
+}
+
+// persistLiveArticles stores live articles so bookmarks survive restarts, and prunes
+// month-old rows that nobody bookmarked.
+func persistLiveArticles(articles []models.DiscoverArticle) {
+	if database.GormDB == nil {
+		return
+	}
+	syncArticlesToDB(articles)
+	cutoff := time.Now().UTC().Add(-30 * 24 * time.Hour)
+	_ = database.GormDB.
+		Where("id LIKE ? AND updated_at < ? AND id NOT IN (?)", "live-%", cutoff,
+			database.GormDB.Model(&models.DiscoverBookmarkSQL{}).Select("article_id")).
+		Delete(&models.DiscoverArticleSQL{}).Error
 }
 
 // findLiveDiscoverArticle resolves a live article id, including recently rotated-out ones.

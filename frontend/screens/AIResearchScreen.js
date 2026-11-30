@@ -247,20 +247,24 @@ const AIResearchScreen = ({ navigation, route }) => {
   const handleRegenerate = async (msgIndex) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     let precedingPrompt = "";
+    let precedingImageUri = null;
+    let userMsgIndex = -1;
     for (let i = msgIndex - 1; i >= 0; i--) {
       if (messages[i].role === "user") {
         precedingPrompt = messages[i].text;
+        precedingImageUri = messages[i].imageUri || null;
+        userMsgIndex = i;
         break;
       }
     }
-    if (!precedingPrompt) return;
+    if (!precedingPrompt || userMsgIndex < 0) return;
 
-    setMessages((prev) => prev.slice(0, msgIndex));
-    historyRef.current = historyRef.current.slice(0, msgIndex);
+    setMessages((prev) => prev.slice(0, userMsgIndex));
+    historyRef.current = historyRef.current.slice(0, userMsgIndex);
     if (conversationId) {
-      await ConversationService.truncateConversation(conversationId, msgIndex);
+      await ConversationService.truncateConversation(conversationId, userMsgIndex);
     }
-    handleSend(precedingPrompt);
+    handleSend(precedingPrompt, { imageUri: precedingImageUri });
   };
 
   const handleFeedback = (msgId, type) => {
@@ -320,10 +324,11 @@ const AIResearchScreen = ({ navigation, route }) => {
       try {
         const canSave = await ConversationService.isAutoSaveEnabled();
         if (canSave) {
-          const stored = await AsyncStorage.getItem("comparex_search_history");
+          const historyKey = await ConversationService.getSearchHistoryKey();
+          const stored = await AsyncStorage.getItem(historyKey);
           const list = stored ? JSON.parse(stored) : [];
           const updated = [promptText, ...list.filter((q) => q.toLowerCase() !== promptText.toLowerCase())].slice(0, 15);
-          await AsyncStorage.setItem("comparex_search_history", JSON.stringify(updated));
+          await AsyncStorage.setItem(historyKey, JSON.stringify(updated));
         }
       } catch {}
     }
@@ -653,7 +658,8 @@ const AIResearchScreen = ({ navigation, route }) => {
   const handleSaveAnswer = async (message) => {
     try {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      const existingRaw = await AsyncStorage.getItem("comparez_saved_research");
+      const researchKey = await ConversationService.getSavedResearchKey();
+      const existingRaw = await AsyncStorage.getItem(researchKey);
       const existing = existingRaw ? JSON.parse(existingRaw) : [];
 
       const queryMsg = messages.find((m) => m.role === "user");
@@ -669,7 +675,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       };
 
       const updated = [itemToSave, ...existing.filter((item) => item.id !== message.id)];
-      await AsyncStorage.setItem("comparez_saved_research", JSON.stringify(updated));
+      await AsyncStorage.setItem(researchKey, JSON.stringify(updated));
 
       setSavedAnswerIds((prev) => new Set([...prev, message.id]));
       Alert.alert("Saved to Library", "This research answer and citations are saved to your Library.");

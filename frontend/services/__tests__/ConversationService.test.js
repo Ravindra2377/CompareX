@@ -183,14 +183,18 @@ describe("ConversationService", () => {
   });
 
   describe("clearAllConversations", () => {
-    it("clears local data for guests", async () => {
+    it("clears local data for guests (including account-isolated research and search history keys)", async () => {
       secureStorage.getItem.mockResolvedValue(null);
       await ConversationService.saveLocalConversation({ id: "local-7", title: "Temp" });
+      storage["comparez_saved_research_guest"] = "[1]";
+      storage["comparex_search_history_guest"] = "[\"q\"]";
       storage["comparez_saved_research"] = "[1]";
       storage["comparex_search_history"] = "[\"q\"]";
 
       expect(await ConversationService.clearAllConversations()).toBe(true);
       expect(await ConversationService.listConversations()).toEqual([]);
+      expect(storage["comparez_saved_research_guest"]).toBeUndefined();
+      expect(storage["comparex_search_history_guest"]).toBeUndefined();
       expect(storage["comparez_saved_research"]).toBeUndefined();
       expect(storage["comparex_search_history"]).toBeUndefined();
     });

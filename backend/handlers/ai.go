@@ -23,6 +23,7 @@ import (
 	"comparez/models"
 
 	"github.com/labstack/echo/v4"
+	"gorm.io/gorm"
 )
 
 // ─── Constants & Configuration ───────────────────────────────────────────────
@@ -55,42 +56,71 @@ var citationRegex = regexp.MustCompile(`\[(\d+)\]`)
 type inMemoryLimiter struct {
 	mu     sync.Mutex
 	counts map[string]int
-	hour   int64
+	bucket int64
 }
 
 var memoryGuestLimiter = &inMemoryLimiter{
 	counts: make(map[string]int),
-	hour:   time.Now().Unix() / 3600,
+	bucket: time.Now().Unix() / 3600,
 }
 
-func (l *inMemoryLimiter) check(key string, limit int) bool {
+var memoryDailyLimiter = &inMemoryLimiter{
+	counts: make(map[string]int),
+	bucket: time.Now().Unix() / 86400,
+}
+
+func (l *inMemoryLimiter) checkWindow(key string, limit int, windowSeconds int64) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	currentHour := time.Now().Unix() / 3600
-	if currentHour != l.hour {
+	currentBucket := time.Now().Unix() / windowSeconds
+	if currentBucket != l.bucket {
 		l.counts = make(map[string]int)
-		l.hour = currentHour
+		l.bucket = currentBucket
 	}
 
 	l.counts[key]++
 	return l.counts[key] <= limit
 }
 
-// checkGuestAIRateLimit enforces abuse prevention for guest users.
-// Uses Redis if connected, otherwise falls back to memoryGuestLimiter so requests are NEVER unmetered.
-func checkGuestAIRateLimit(c echo.Context, endpoint string, maxRequestsPerHour int) bool {
-	_, isAuth := authenticatedUserID(c)
+func (l *inMemoryLimiter) check(key string, limit int) bool {
+	return l.checkWindow(key, limit, 3600)
+}
+
+func dailyQuotaLimit(isAuth bool) int {
+	envKey := "AI_DAILY_GUEST_LIMIT"
+	defaultLimit := 50
 	if isAuth {
-		return true // Authenticated users covered by middleware limiter
+		envKey = "AI_DAILY_USER_LIMIT"
+		defaultLimit = 150
+	}
+	if raw := strings.TrimSpace(os.Getenv(envKey)); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defaultLimit
+}
+
+// checkGuestAIRateLimit enforces per-user and per-device hourly and daily AI usage quotas.
+// Uses Redis if connected, otherwise falls back to in-memory limiters so requests are NEVER unmetered.
+func checkGuestAIRateLimit(c echo.Context, endpoint string, maxRequestsPerHour int) bool {
+	userID, isAuth := authenticatedUserID(c)
+	hourlyLimit := maxRequestsPerHour
+	identity := c.RealIP()
+	if identity == "" {
+		identity = c.Request().RemoteAddr
+	}
+	if isAuth && userID != "" {
+		identity = "user:" + userID
+		hourlyLimit = maxRequestsPerHour * 2
+	} else if devID := strings.TrimSpace(c.Request().Header.Get("X-Device-ID")); devID != "" {
+		identity = "dev:" + devID
 	}
 
-	clientIP := c.RealIP()
-	if clientIP == "" {
-		clientIP = c.Request().RemoteAddr
-	}
-
-	key := fmt.Sprintf("rl_ai:%s:%s", endpoint, clientIP)
+	key := fmt.Sprintf("rl_ai:%s:%s", endpoint, identity)
+	dailyKey := fmt.Sprintf("rl_ai_day:%s", identity)
+	dailyLimit := dailyQuotaLimit(isAuth)
 
 	if database.RedisClient != nil {
 		ctx := c.Request().Context()
@@ -100,12 +130,25 @@ func checkGuestAIRateLimit(c echo.Context, endpoint string, maxRequestsPerHour i
 			if count == 1 {
 				database.RedisClient.Expire(ctx, hourKey, 2*time.Hour)
 			}
-			return count <= int64(maxRequestsPerHour)
+			if count > int64(hourlyLimit) {
+				return false
+			}
+		}
+		dayBucketKey := fmt.Sprintf("%s:%d", dailyKey, time.Now().Unix()/86400)
+		dayCount, dayErr := database.RedisClient.Incr(ctx, dayBucketKey).Result()
+		if dayErr == nil {
+			if dayCount == 1 {
+				database.RedisClient.Expire(ctx, dayBucketKey, 26*time.Hour)
+			}
+			return dayCount <= int64(dailyLimit)
 		}
 	}
 
 	// Safe fallback when Redis is offline
-	return memoryGuestLimiter.check(key, maxRequestsPerHour)
+	if !memoryGuestLimiter.checkWindow(key, hourlyLimit, 3600) {
+		return false
+	}
+	return memoryDailyLimiter.checkWindow(dailyKey, dailyLimit, 86400)
 }
 
 func validateAIChatRequest(req *AIChatRequest) bool {
@@ -417,18 +460,7 @@ func AIResearch(c echo.Context) error {
 
 	// 3. Client key & User preferences lookup (Ahead of all routes)
 	clientKey := getClientKey(c)
-	var userPrefs *models.UserPreferencesSQL
-	aiMemoryEnabled := true
-	if database.GormDB != nil {
-		var p models.UserPreferencesSQL
-		if err := database.GormDB.Where("user_id = ?", clientKey).First(&p).Error; err == nil {
-			if !p.AIMemoryEnabled {
-				aiMemoryEnabled = false
-			} else {
-				userPrefs = &p
-			}
-		}
-	}
+	userPrefs, aiMemoryEnabled := loadClientPreferences(clientKey)
 
 	isPersonalized := userPrefs != nil && (userPrefs.SpendingHabit != "" || userPrefs.PreferredBrands != "")
 
@@ -472,7 +504,7 @@ func AIResearch(c echo.Context) error {
 	}
 
 	// 6. Synthesize Grounded Research based on classified Intent
-	resp := synthesizeGroundedResearch(ctx, query, mode, locDetails, intent, effectiveHistory, req.ConversationID, userID, isAuth, aiMemoryEnabled)
+	resp := synthesizeGroundedResearch(ctx, query, mode, locDetails, intent, effectiveHistory, req.ConversationID, userID, isAuth, aiMemoryEnabled, userPrefs)
 
 	// 7. Persist to PostgreSQL if authenticated, GORM configured, and AI memory enabled
 	if isAuth && database.GormDB != nil && aiMemoryEnabled {
@@ -547,18 +579,7 @@ func AIResearchStream(c echo.Context) error {
 
 	// 1. Client key & User preferences lookup (Ahead of all routes)
 	clientKey := getClientKey(c)
-	var userPrefs *models.UserPreferencesSQL
-	aiMemoryEnabled := true
-	if database.GormDB != nil {
-		var p models.UserPreferencesSQL
-		if err := database.GormDB.Where("user_id = ?", clientKey).First(&p).Error; err == nil {
-			if !p.AIMemoryEnabled {
-				aiMemoryEnabled = false
-			} else {
-				userPrefs = &p
-			}
-		}
-	}
+	userPrefs, aiMemoryEnabled := loadClientPreferences(clientKey)
 
 	intent := ClassifyQueryIntent(query, mode)
 	apiKey := os.Getenv("GROQ_API_KEY")
@@ -972,6 +993,7 @@ func synthesizeGroundedResearch(
 	userID string,
 	isAuth bool,
 	aiMemoryEnabled bool,
+	userPrefs *models.UserPreferencesSQL,
 ) ResearchResponse {
 	// Gather prior conversation context for multi-turn coherence (Strict Ownership Check)
 	var conversationHistory []map[string]string
@@ -1036,8 +1058,9 @@ func synthesizeGroundedResearch(
 	}
 
 	// ── ROUTE 3 & 4: Universal Product & Web Intelligence Retrieval (AI Reliability Engine) ──
-	var userPrefs *models.UserPreferencesSQL
-	if isAuth && database.GormDB != nil && aiMemoryEnabled {
+	if !aiMemoryEnabled {
+		userPrefs = nil
+	} else if userPrefs == nil && isAuth && database.GormDB != nil {
 		var p models.UserPreferencesSQL
 		lookupKey := userID
 		if !strings.HasPrefix(lookupKey, "user:") {
@@ -1514,11 +1537,16 @@ func DeleteConversation(c echo.Context) error {
 	}
 
 	if database.GormDB == nil {
-		return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Storage unavailable"})
 	}
 
-	if err := database.GormDB.Where("id = ? AND user_id = ?", id, userID).Delete(&models.Conversation{}).Error; err != nil {
+	deleted, err := deleteUserConversations(userID, uint(id))
+	if err != nil {
+		log.Printf("⚠️  Failed to delete conversation %d: %v", id, err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to delete conversation"})
+	}
+	if deleted == 0 {
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "Conversation not found"})
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
@@ -1587,12 +1615,62 @@ func DeleteAllConversations(c echo.Context) error {
 	}
 
 	if database.GormDB == nil {
-		return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Storage unavailable"})
 	}
 
-	if err := database.GormDB.Where("user_id = ?", userID).Delete(&models.Conversation{}).Error; err != nil {
+	deleted, err := deleteUserConversations(userID, 0)
+	if err != nil {
+		log.Printf("⚠️  Failed to delete all conversations: %v", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to delete conversations"})
 	}
 
-	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+	return c.JSON(http.StatusOK, map[string]interface{}{"status": "deleted", "deleted": deleted})
+}
+
+// deleteUserConversations removes one conversation (convID > 0) or all of a user's conversations
+// together with their messages, sources and comparisons, then verifies nothing remains.
+// It returns the number of conversations deleted.
+func deleteUserConversations(userID string, convID uint) (int64, error) {
+	var deleted int64
+	err := database.GormDB.Transaction(func(tx *gorm.DB) error {
+		convScope := tx.Model(&models.Conversation{}).Select("id").Where("user_id = ?", userID)
+		if convID > 0 {
+			convScope = convScope.Where("id = ?", convID)
+		}
+		msgScope := tx.Model(&models.Message{}).Select("id").Where("conversation_id IN (?)", convScope)
+
+		if err := tx.Where("message_id IN (?)", msgScope).Delete(&models.Source{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("message_id IN (?)", msgScope).Delete(&models.ProductComparisonRecord{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("conversation_id IN (?)", convScope).Delete(&models.Message{}).Error; err != nil {
+			return err
+		}
+
+		q := tx.Where("user_id = ?", userID)
+		if convID > 0 {
+			q = q.Where("id = ?", convID)
+		}
+		res := q.Delete(&models.Conversation{})
+		deleted = res.RowsAffected
+		return res.Error
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	var remaining int64
+	cq := database.GormDB.Model(&models.Conversation{}).Where("user_id = ?", userID)
+	if convID > 0 {
+		cq = cq.Where("id = ?", convID)
+	}
+	if err := cq.Count(&remaining).Error; err != nil {
+		return deleted, err
+	}
+	if remaining > 0 {
+		return deleted, fmt.Errorf("%d conversation(s) still present after delete", remaining)
+	}
+	return deleted, nil
 }

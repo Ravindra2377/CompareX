@@ -359,8 +359,6 @@ const DiscoverService = {
   async savePreferences(preferences) {
     try {
       const key = await getAccountStorageKey("@comparez_discover_preferences");
-      await AsyncStorage.setItem(key, JSON.stringify(preferences));
-
       const headers = await getAuthHeaders();
       const resp = await fetch(`${API_URL}/ai/discover/preferences`, {
         method: "POST",
@@ -370,6 +368,7 @@ const DiscoverService = {
       if (!resp.ok) {
         return false;
       }
+      await AsyncStorage.setItem(key, JSON.stringify(preferences));
       return true;
     } catch {
       return false;

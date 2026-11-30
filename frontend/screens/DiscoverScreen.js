@@ -316,13 +316,15 @@ export default function DiscoverScreen({ navigation }) {
             onPress={async () => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               const existingPrefs = await DiscoverService.getPreferences();
-              await DiscoverService.savePreferences({
+              const ok = await DiscoverService.savePreferences({
                 ...existingPrefs,
                 interests: selectedTopics,
                 ai_memory_enabled: existingPrefs?.ai_memory_enabled !== false,
               });
-              setPrefModalVisible(false);
-              loadFeed(activeTab);
+              if (ok) {
+                setPrefModalVisible(false);
+                loadFeed(activeTab);
+              }
             }}
           >
             <Text style={[FONTS.uiBodyBold, { color: "#FFFFFF", fontSize: 15 }]}>

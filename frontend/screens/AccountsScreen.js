@@ -15,6 +15,7 @@ import { useTheme } from "../context/ThemeContext";
 import * as Haptics from "expo-haptics";
 import ScreenHeader from "../components/ScreenHeader";
 import LocationService from "../services/LocationService";
+import ConversationService from "../services/ConversationService";
 
 const DATA_SOURCES = [
   {
@@ -61,6 +62,8 @@ const AccountsScreen = ({ navigation }) => {
           text: "Clear",
           style: "destructive",
           onPress: async () => {
+            const historyKey = await ConversationService.getSearchHistoryKey();
+            await AsyncStorage.removeItem(historyKey);
             await AsyncStorage.removeItem("comparex_search_history");
             Alert.alert("History Cleared", "Your search history has been removed.");
           },
@@ -80,6 +83,8 @@ const AccountsScreen = ({ navigation }) => {
           text: "Clear All",
           style: "destructive",
           onPress: async () => {
+            const researchKey = await ConversationService.getSavedResearchKey();
+            await AsyncStorage.removeItem(researchKey);
             await AsyncStorage.removeItem("comparez_saved_research");
             Alert.alert("Library Cleared", "All saved research answers have been removed.");
           },

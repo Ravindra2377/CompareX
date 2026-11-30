@@ -43,33 +43,78 @@ func TestParseFeedArticlesRSSAndAtom(t *testing.T) {
 	}
 }
 
-func TestGetLiveDiscoverArticlesUsesCacheAndStub(t *testing.T) {
+func resetLiveState() {
+	liveMu.Lock()
+	liveCache, liveExpiresAt = nil, time.Time{}
+	liveIndex = make(map[string]models.DiscoverArticle)
+	liveMu.Unlock()
+}
+
+func TestLiveDiscoverServesCacheWithoutFetching(t *testing.T) {
 	t.Setenv("DISCOVER_LIVE_ENABLED", "true")
 	origFetch := fetchLiveArticles
-	defer func() {
-		fetchLiveArticles = origFetch
-		liveMu.Lock()
-		liveCache, liveExpiresAt = nil, time.Time{}
-		liveMu.Unlock()
-	}()
+	defer func() { fetchLiveArticles = origFetch; resetLiveState() }()
+	resetLiveState()
 
 	calls := 0
 	fetchLiveArticles = func() []models.DiscoverArticle {
 		calls++
-		return []models.DiscoverArticle{{ID: "live-test", Title: "Fresh"}}
+		return []models.DiscoverArticle{{ID: "live-test", Title: "Fresh", PublishedAt: "2026-11-30T00:00:00Z"}}
 	}
-	liveMu.Lock()
-	liveCache, liveExpiresAt = nil, time.Time{}
-	liveMu.Unlock()
 
-	if got := getLiveDiscoverArticles(); len(got) != 1 {
-		t.Fatalf("expected 1 article, got %d", len(got))
+	// Requests never trigger a network fetch.
+	if got := getLiveDiscoverArticles(); len(got) != 0 || calls != 0 {
+		t.Fatalf("expected empty cache and no fetch, got %d articles / %d calls", len(got), calls)
 	}
-	getLiveDiscoverArticles()
-	if calls != 1 {
-		t.Errorf("expected cached second call, fetch called %d times", calls)
+
+	refreshLiveDiscoverArticles()
+	if got := getLiveDiscoverArticles(); len(got) != 1 || calls != 1 {
+		t.Fatalf("expected 1 cached article after refresh, got %d / %d calls", len(got), calls)
 	}
 	if _, ok := findLiveDiscoverArticle("live-test"); !ok {
 		t.Error("expected live article to be resolvable by id")
+	}
+
+	// A failed refresh keeps serving the previous articles.
+	fetchLiveArticles = func() []models.DiscoverArticle { return nil }
+	refreshLiveDiscoverArticles()
+	if got := getLiveDiscoverArticles(); len(got) != 1 {
+		t.Errorf("expected stale cache to be kept, got %d", len(got))
+	}
+}
+
+func TestLiveIndexEvictsOldestBeyondCapacity(t *testing.T) {
+	t.Setenv("DISCOVER_LIVE_ENABLED", "true")
+	origFetch, origCap := fetchLiveArticles, liveIndexCapacity
+	defer func() { fetchLiveArticles = origFetch; liveIndexCapacity = origCap; resetLiveState() }()
+	resetLiveState()
+	liveIndexCapacity = 3
+
+	batch := func(ids ...string) func() []models.DiscoverArticle {
+		return func() []models.DiscoverArticle {
+			var out []models.DiscoverArticle
+			for _, id := range ids {
+				out = append(out, models.DiscoverArticle{ID: id, PublishedAt: "2026-11-30T0" + id[len(id)-1:] + ":00:00Z"})
+			}
+			return out
+		}
+	}
+	fetchLiveArticles = batch("live-1", "live-2", "live-3")
+	refreshLiveDiscoverArticles()
+	fetchLiveArticles = batch("live-4", "live-5")
+	refreshLiveDiscoverArticles()
+
+	liveMu.Lock()
+	defer liveMu.Unlock()
+	if len(liveIndex) != 3 {
+		t.Fatalf("expected index capped at 3, got %d", len(liveIndex))
+	}
+	for _, id := range []string{"live-4", "live-5"} {
+		if _, ok := liveIndex[id]; !ok {
+			t.Errorf("current article %s must be kept", id)
+		}
+	}
+	if _, ok := liveIndex["live-1"]; ok {
+		t.Error("oldest article live-1 should have been evicted")
 	}
 }

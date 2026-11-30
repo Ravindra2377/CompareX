@@ -84,11 +84,16 @@ const LibraryScreen = ({ navigation }) => {
       const convList = await ConversationService.listConversations();
       if (Array.isArray(convList)) setConversations(convList);
 
-      const answersRaw = await AsyncStorage.getItem("comparez_saved_research");
-      if (answersRaw) setSavedAnswers(JSON.parse(answersRaw));
+      const [researchKey, historyKey] = await Promise.all([
+        ConversationService.getSavedResearchKey(),
+        ConversationService.getSearchHistoryKey(),
+      ]);
 
-      const historyRaw = await AsyncStorage.getItem("comparex_search_history");
-      if (historyRaw) setSearchHistory(JSON.parse(historyRaw));
+      const answersRaw = await AsyncStorage.getItem(researchKey);
+      setSavedAnswers(answersRaw ? JSON.parse(answersRaw) : []);
+
+      const historyRaw = await AsyncStorage.getItem(historyKey);
+      setSearchHistory(historyRaw ? JSON.parse(historyRaw) : []);
 
       const prods = await ProductIntelligenceService.getSavedProducts();
       setSavedProducts(prods || []);
@@ -170,14 +175,16 @@ const LibraryScreen = ({ navigation }) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const updated = savedAnswers.filter((item) => item.id !== id);
     setSavedAnswers(updated);
-    await AsyncStorage.setItem("comparez_saved_research", JSON.stringify(updated));
+    const researchKey = await ConversationService.getSavedResearchKey();
+    await AsyncStorage.setItem(researchKey, JSON.stringify(updated));
   };
 
   const deleteHistoryItem = async (queryToDelete) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const updated = searchHistory.filter((q) => q !== queryToDelete);
     setSearchHistory(updated);
-    await AsyncStorage.setItem("comparex_search_history", JSON.stringify(updated));
+    const historyKey = await ConversationService.getSearchHistoryKey();
+    await AsyncStorage.setItem(historyKey, JSON.stringify(updated));
   };
 
   const clearAllHistory = () => {
@@ -187,6 +194,8 @@ const LibraryScreen = ({ navigation }) => {
         text: "Clear",
         style: "destructive",
         onPress: async () => {
+          const historyKey = await ConversationService.getSearchHistoryKey();
+          await AsyncStorage.removeItem(historyKey);
           await AsyncStorage.removeItem("comparex_search_history");
           setSearchHistory([]);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

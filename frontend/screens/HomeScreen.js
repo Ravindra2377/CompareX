@@ -27,12 +27,14 @@ import BrandHeader from "../components/BrandHeader";
 import { Ionicons } from "../components/Icon";
 import LocationPickerModal from "../components/LocationPickerModal";
 import VisualShoppingModal from "../components/VisualShoppingModal";
+import OnboardingModal from "../components/OnboardingModal";
 import { AuthContext } from "../context/AuthContext";
 import { WishlistContext } from "../context/WishlistContext";
 import { useTheme } from "../context/ThemeContext";
 import { FONTS, SHADOWS, SPACING } from "../config/theme";
 import GroqService from "../services/GroqService";
 import LocationService from "../services/LocationService";
+import ConversationService from "../services/ConversationService";
 
 const getGreeting = () => {
   const hour = new Date().getHours();
@@ -115,7 +117,8 @@ const HomeScreen = ({ navigation }) => {
 
   useFocusEffect(
     useCallback(() => {
-      AsyncStorage.getItem("comparex_search_history")
+      ConversationService.getSearchHistoryKey()
+        .then((historyKey) => AsyncStorage.getItem(historyKey))
         .then((stored) => {
           try {
             setRecentSearches((JSON.parse(stored) || []).slice(0, 3));
@@ -178,6 +181,8 @@ const HomeScreen = ({ navigation }) => {
           text: "Clear",
           style: "destructive",
           onPress: async () => {
+            const historyKey = await ConversationService.getSearchHistoryKey();
+            await AsyncStorage.removeItem(historyKey);
             await AsyncStorage.removeItem("comparex_search_history");
             setRecentSearches([]);
             Haptics.notificationAsync(
@@ -847,6 +852,8 @@ const HomeScreen = ({ navigation }) => {
         onClose={() => setVisualModalVisible(false)}
         onSelectVisualTask={handleSelectVisualTask}
       />
+
+      <OnboardingModal />
     </SafeAreaView>
   );
 };

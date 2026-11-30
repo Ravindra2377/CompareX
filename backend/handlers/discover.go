@@ -24,7 +24,47 @@ var (
 	userBookmarksMap  = make(map[string]map[string]bool) // clientKey -> set of articleIDs
 	discoverCacheMu   sync.RWMutex
 	discoverFeedCache = make(map[string]cachedFeed)
+	userPrefsMu       sync.RWMutex
+	userPrefsMap      = make(map[string]models.UserPreferencesSQL)
 )
+
+func loadClientPreferences(clientKey string) (*models.UserPreferencesSQL, bool) {
+	if database.GormDB != nil {
+		var p models.UserPreferencesSQL
+		if err := database.GormDB.Where("user_id = ?", clientKey).First(&p).Error; err == nil {
+			userPrefsMu.Lock()
+			userPrefsMap[clientKey] = p
+			userPrefsMu.Unlock()
+			if !p.AIMemoryEnabled {
+				return nil, false
+			}
+			return &p, true
+		}
+	}
+	userPrefsMu.RLock()
+	p, ok := userPrefsMap[clientKey]
+	userPrefsMu.RUnlock()
+	if ok {
+		if !p.AIMemoryEnabled {
+			return nil, false
+		}
+		cp := p
+		return &cp, true
+	}
+	return nil, true
+}
+
+func saveClientPreferences(pref models.UserPreferencesSQL) error {
+	if database.GormDB != nil {
+		if err := database.GormDB.Save(&pref).Error; err != nil {
+			return err
+		}
+	}
+	userPrefsMu.Lock()
+	userPrefsMap[pref.UserID] = pref
+	userPrefsMu.Unlock()
+	return nil
+}
 
 type cachedFeed struct {
 	feed      models.DiscoverFeedResponse
@@ -89,6 +129,10 @@ func loadArticlesFromDB() []models.DiscoverArticle {
 
 	var res []models.DiscoverArticle
 	for _, sqlA := range sqlArticles {
+		// Live headlines are persisted only so bookmarks resolve; they never join the static pool.
+		if strings.HasPrefix(sqlA.ID, "live-") {
+			continue
+		}
 		a := models.DiscoverArticle{
 			ID:                sqlA.ID,
 			Category:          sqlA.Category,
@@ -396,24 +440,21 @@ func GetDiscoverFeed(c echo.Context) error {
 	spendingHabit := "value_for_money"
 	var preferredBrands []string
 
-	if database.GormDB != nil {
-		var userPref models.UserPreferencesSQL
-		if err := database.GormDB.Where("user_id = ?", clientKey).First(&userPref).Error; err == nil {
-			if userPref.Interests != "" {
-				for _, p := range strings.Split(userPref.Interests, ",") {
-					if clean := normalizeTopic(p); clean != "" {
-						preferredTopics = append(preferredTopics, clean)
-					}
+	if userPref, _ := loadClientPreferences(clientKey); userPref != nil {
+		if userPref.Interests != "" {
+			for _, p := range strings.Split(userPref.Interests, ",") {
+				if clean := normalizeTopic(p); clean != "" {
+					preferredTopics = append(preferredTopics, clean)
 				}
 			}
-			if userPref.SpendingHabit != "" {
-				spendingHabit = userPref.SpendingHabit
-			}
-			if userPref.PreferredBrands != "" {
-				for _, b := range strings.Split(userPref.PreferredBrands, ",") {
-					if clean := strings.TrimSpace(strings.ToLower(b)); clean != "" {
-						preferredBrands = append(preferredBrands, clean)
-					}
+		}
+		if userPref.SpendingHabit != "" {
+			spendingHabit = userPref.SpendingHabit
+		}
+		if userPref.PreferredBrands != "" {
+			for _, b := range strings.Split(userPref.PreferredBrands, ",") {
+				if clean := strings.TrimSpace(strings.ToLower(b)); clean != "" {
+					preferredBrands = append(preferredBrands, clean)
 				}
 			}
 		}
@@ -488,21 +529,33 @@ func GetDiscoverFeed(c echo.Context) error {
 		}
 	}
 
-	// 4. Personalize every section if user has preferences or on "for_you" / "trending"
+	// 4. Rotate editorial and comparison candidates daily before stable preference ranking
+	// so daily picks rotate even when preference scores tie.
+	day := int(time.Now().UTC().Unix() / 86400)
+	rotateDaily := func(list []models.DiscoverArticle) {
+		if n := len(list); n > 1 {
+			k := day % n
+			rotated := append(append([]models.DiscoverArticle{}, list[k:]...), list[:k]...)
+			copy(list, rotated)
+		}
+	}
+	rotateDaily(editorialCandidates)
+	rotateDaily(comparisonCandidates)
+
 	if len(preferredTopics) > 0 || len(preferredBrands) > 0 {
-		sort.Slice(editorialCandidates, func(i, j int) bool {
+		sort.SliceStable(editorialCandidates, func(i, j int) bool {
 			return scoreArticle(editorialCandidates[i]) > scoreArticle(editorialCandidates[j])
 		})
-		sort.Slice(comparisonCandidates, func(i, j int) bool {
+		sort.SliceStable(comparisonCandidates, func(i, j int) bool {
 			return scoreArticle(comparisonCandidates[i]) > scoreArticle(comparisonCandidates[j])
 		})
-		sort.Slice(guides, func(i, j int) bool {
+		sort.SliceStable(guides, func(i, j int) bool {
 			return scoreArticle(guides[i]) > scoreArticle(guides[j])
 		})
-		sort.Slice(trending, func(i, j int) bool {
+		sort.SliceStable(trending, func(i, j int) bool {
 			return scoreArticle(trending[i]) > scoreArticle(trending[j])
 		})
-		sort.Slice(awareness, func(i, j int) bool {
+		sort.SliceStable(awareness, func(i, j int) bool {
 			return scoreArticle(awareness[i]) > scoreArticle(awareness[j])
 		})
 	}
@@ -738,16 +791,16 @@ func SaveUserPreferences(c echo.Context) error {
 	interestsStr := strings.Join(normalizedInterests, ",")
 	brandsStr := strings.Join(req.PreferredBrands, ",")
 
-	if database.GormDB != nil {
-		pref := models.UserPreferencesSQL{
-			UserID:          clientKey,
-			Interests:       interestsStr,
-			SpendingHabit:   req.SpendingHabit,
-			PreferredBrands: brandsStr,
-			AIMemoryEnabled: req.AIMemoryEnabled,
-			UpdatedAt:       time.Now().UTC(),
-		}
-		_ = database.GormDB.Save(&pref).Error
+	pref := models.UserPreferencesSQL{
+		UserID:          clientKey,
+		Interests:       interestsStr,
+		SpendingHabit:   req.SpendingHabit,
+		PreferredBrands: brandsStr,
+		AIMemoryEnabled: req.AIMemoryEnabled,
+		UpdatedAt:       time.Now().UTC(),
+	}
+	if err := saveClientPreferences(pref); err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to save preferences"})
 	}
 
 	// Invalidate feed cache for this client to trigger instant re-ranking
@@ -770,25 +823,35 @@ func SaveUserPreferences(c echo.Context) error {
 func GetUserPreferences(c echo.Context) error {
 	clientKey := getClientKey(c)
 
+	var pref models.UserPreferencesSQL
+	found := false
 	if database.GormDB != nil {
-		var pref models.UserPreferencesSQL
 		if err := database.GormDB.Where("user_id = ?", clientKey).First(&pref).Error; err == nil {
-			var interests []string
-			if pref.Interests != "" {
-				interests = strings.Split(pref.Interests, ",")
-			}
-			var brands []string
-			if pref.PreferredBrands != "" {
-				brands = strings.Split(pref.PreferredBrands, ",")
-			}
-			return c.JSON(http.StatusOK, map[string]interface{}{
-				"success":           true,
-				"interests":         interests,
-				"spending_habit":    pref.SpendingHabit,
-				"preferred_brands":  brands,
-				"ai_memory_enabled": pref.AIMemoryEnabled,
-			})
+			found = true
 		}
+	}
+	if !found {
+		userPrefsMu.RLock()
+		pref, found = userPrefsMap[clientKey]
+		userPrefsMu.RUnlock()
+	}
+
+	if found {
+		var interests []string
+		if pref.Interests != "" {
+			interests = strings.Split(pref.Interests, ",")
+		}
+		var brands []string
+		if pref.PreferredBrands != "" {
+			brands = strings.Split(pref.PreferredBrands, ",")
+		}
+		return c.JSON(http.StatusOK, map[string]interface{}{
+			"success":           true,
+			"interests":         interests,
+			"spending_habit":    pref.SpendingHabit,
+			"preferred_brands":  brands,
+			"ai_memory_enabled": pref.AIMemoryEnabled,
+		})
 	}
 
 	return c.JSON(http.StatusOK, map[string]interface{}{
@@ -803,6 +866,8 @@ func GetUserPreferences(c echo.Context) error {
 // RefreshDiscoverFeed dynamically synthesizes fresh Discover content and invalidates caches.
 // POST /ai/discover/refresh
 func RefreshDiscoverFeed(c echo.Context) error {
+	refreshLiveDiscoverArticles()
+
 	discoverCacheMu.Lock()
 	discoverFeedCache = make(map[string]cachedFeed)
 	discoverCacheMu.Unlock()

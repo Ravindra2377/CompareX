@@ -4,20 +4,37 @@ import { secureStorage } from "./secureStorage";
 import { getPreferencesStorageKey } from "./DiscoverService";
 
 const BASE_CONVERSATIONS_KEY = "comparez_saved_conversations";
+const BASE_SAVED_RESEARCH_KEY = "comparez_saved_research";
+const BASE_SEARCH_HISTORY_KEY = "comparex_search_history";
 
-/**
- * Returns account-isolated storage key to prevent conversation leaks across shared devices.
- */
-async function getAccountStorageKey() {
+async function getAccountSuffix() {
   try {
     const rawUser = await secureStorage.getItem("userData");
     if (rawUser) {
       const user = JSON.parse(rawUser);
       const uid = user?.id || user?.email || user?.userId;
-      if (uid) return `${BASE_CONVERSATIONS_KEY}_${uid}`;
+      if (uid) return String(uid);
     }
   } catch {}
-  return `${BASE_CONVERSATIONS_KEY}_guest`;
+  return "guest";
+}
+
+/**
+ * Returns account-isolated storage key to prevent conversation leaks across shared devices.
+ */
+async function getAccountStorageKey() {
+  const suffix = await getAccountSuffix();
+  return `${BASE_CONVERSATIONS_KEY}_${suffix}`;
+}
+
+export async function getSavedResearchKey() {
+  const suffix = await getAccountSuffix();
+  return `${BASE_SAVED_RESEARCH_KEY}_${suffix}`;
+}
+
+export async function getSearchHistoryKey() {
+  const suffix = await getAccountSuffix();
+  return `${BASE_SEARCH_HISTORY_KEY}_${suffix}`;
 }
 
 async function isConversationAutoSaveEnabled() {
@@ -47,6 +64,8 @@ function sortConversations(list) {
 
 const ConversationService = {
   isAutoSaveEnabled: isConversationAutoSaveEnabled,
+  getSavedResearchKey,
+  getSearchHistoryKey,
   /**
    * Fetches list of conversations (from PostgreSQL backend if authenticated, fallback to account-isolated local storage).
    */
@@ -258,9 +277,15 @@ const ConversationService = {
       return false;
     }
     try {
+      const [researchKey, historyKey] = await Promise.all([
+        getSavedResearchKey(),
+        getSearchHistoryKey(),
+      ]);
       await AsyncStorage.removeItem(storageKey);
-      await AsyncStorage.removeItem("comparez_saved_research");
-      await AsyncStorage.removeItem("comparex_search_history");
+      await AsyncStorage.removeItem(researchKey);
+      await AsyncStorage.removeItem(historyKey);
+      await AsyncStorage.removeItem(BASE_SAVED_RESEARCH_KEY);
+      await AsyncStorage.removeItem(BASE_SEARCH_HISTORY_KEY);
       return true;
     } catch {
       return false;
