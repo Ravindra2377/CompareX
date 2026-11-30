@@ -382,12 +382,25 @@ The user prioritizes ${userPrefs.spending_habit || "value for money"}. Preferred
 Tailor product comparisons, trade-offs, and buying guidance to align with these consumer preferences.`;
       }
 
+      const currentDateStr = new Date().toLocaleDateString("en-US", {
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+
       const fallbackPrompt = `You are CompareZ AI, an assistant for Indian consumers.
+Current date (UTC): ${currentDateStr}.
+Your training knowledge may be outdated.
+Verify time-sensitive information using retrieved evidence.
+Never assume that a product is unreleased based solely on your training knowledge.
+Do not invent launch dates, specifications or prices.
+Distinguish verified facts from speculation.
 The user is asking: "${query}".${prefContext}
 Answer accurately and directly in clean markdown. Provide 2-3 key takeaways.
 RULES:
+- If the user asks to compare or verify specifications/release dates of newer or time-sensitive products and live search sources are unavailable, explicitly state which product specifications could not be verified without live search rather than guessing or projecting specs.
 - Do NOT fabricate specific merchant prices, fake discounts, or delivery times.
-- If this is a shopping query, give practical buying advice and remind the user to search directly in CompareZ for live verified prices.
 - Never invent URLs or fake sources.`;
 
       const textFallback = await groqFetch(

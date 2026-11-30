@@ -130,6 +130,20 @@ func BuildAuthenticFallback(uq UnderstoodQuery, res ResolutionResult, sources []
 		}
 	} else if len(res.Products) == 1 {
 		p := res.Products[0]
+		if uq.IsComparison && uq.IsCommercial && len(uq.ComparisonTargets) >= 2 && len(sources) == 0 {
+			unverifiedTarget := uq.ComparisonTargets[1]
+			if strings.Contains(strings.ToLower(p.Name), strings.ToLower(uq.ComparisonTargets[1])) {
+				unverifiedTarget = uq.ComparisonTargets[0]
+			}
+			summarySb.WriteString(fmt.Sprintf(
+				"I couldn't retrieve current specifications for the **%s**. I can provide confirmed information about the **%s**, but I cannot reliably complete the comparison without updated sources.\n\n",
+				unverifiedTarget,
+				p.Name,
+			))
+			summarySb.WriteString(fmt.Sprintf("- **%s Release Status**: Unknown — could not be verified without live sources.\n", unverifiedTarget))
+			summarySb.WriteString(fmt.Sprintf("- **%s Release Status**: Released (Verified in official catalog).\n\n", p.Name))
+			limitations = append(limitations, fmt.Sprintf("No verified benchmark specifications or live external sources found for %s.", unverifiedTarget))
+		}
 		summarySb.WriteString(fmt.Sprintf("### %s Overview\n\n%s\n\n", p.Name, p.Overview))
 		summarySb.WriteString("### Strengths & Trade-offs\n\n")
 		for _, pro := range p.Pros {
@@ -182,7 +196,10 @@ func BuildAuthenticFallback(uq UnderstoodQuery, res ResolutionResult, sources []
 					"Live external merchant pricing has not been verified",
 				}
 			} else {
-				summarySb.WriteString(fmt.Sprintf("CompareZ Intelligence could not find verified specification records or live search results for **%s**.\n\nNo verified benchmark specifications or live external merchant records found for this query. Please retry with specific product model names or check official merchant sites.", uq.OriginalQuery))
+				summarySb.WriteString(fmt.Sprintf(
+					"I couldn't retrieve current specifications for **%s** or **%s**. CompareZ Intelligence could not find verified specification records or live search results for **%s**, so I cannot reliably complete the comparison without updated sources.\n\nNo verified benchmark specifications or live external merchant records found for this query. Please retry with specific product model names or check official merchant sites.",
+					t1, t2, uq.OriginalQuery,
+				))
 				takeaways = []string{
 					"No verified specifications or live search results returned for this query",
 					"Please retry with specific product model names or check official merchant sites",

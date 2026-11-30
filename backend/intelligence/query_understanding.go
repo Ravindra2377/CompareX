@@ -46,12 +46,12 @@ var (
 
 	comparisonSignals = regexp.MustCompile(`(?i)\b(vs\.?|versus|compare|comparing|comparison|difference\s+between|between|which\s+(?:smartphone|phone|laptop|headphone|one\s+)?should\s+i\s+buy|which\s+is\s+better|which\s+one\s+is\s+better|upgrade\s+from)\b`)
 	calcSignals       = regexp.MustCompile(`(?i)\b(calculate|calculator|compute|emi|loan|mortgage|interest\s+rate|simple\s+interest|repayment|gst|tax|percentage|discount)\b`)
-	newsSignals       = regexp.MustCompile(`(?i)\b(today|yesterday|news|breaking|current|recent|recently|weather|election|score|latest|announcements|this\s+week|this\s+month)\b`)
+	newsSignals       = regexp.MustCompile(`(?i)\b(today|yesterday|news|breaking|current|recent|recently|upcoming|release|released|launch|launched|announced|rumou?r|weather|election|president|prime\s+minister|ceo|score|latest|announcements|version|flagship|generation|petrol|diesel|gold\s+price|this\s+week|this\s+month|202[4-9])\b`)
 	conceptualSignals = regexp.MustCompile(`(?i)\b(capitalism|socialism|communism|democracy|philosophy|ethics|quantum|gravity|relativity|science|biology|physics|history|sociology|concept|theory|ideology|mythology)\b`)
 	discoverySignals  = regexp.MustCompile(`(?i)\b(best|top|recommend|suggest|guide|looking\s+for|find\s+me|which\s+(?:brand|model)|review|choose|rated|finding|ultrabook|budget)\b`)
 	visionSignals     = regexp.MustCompile(`(?i)\b(barcode|photo|image|screenshot|scan|camera|photograph)\b`)
 
-	commercialSignals = regexp.MustCompile(`(?i)\b(iphone|samsung|galaxy|pixel|apple|sony|bose|sennheiser|dell|hp|lenovo|macbook|asus|acer|oneplus|realme|redmi|xiaomi|laptop|smartphone|phone|headphones|earbuds|tv|television|price|buy|cost|cheap|discount|offer|deal|under|rs|inr|₹|mrp|msrp|best)\b`)
+	commercialSignals = regexp.MustCompile(`(?i)\b(iphone|apple\s+watch|airpods|ipad|samsung|galaxy|pixel|apple|sony|bose|sennheiser|dell|hp|lenovo|macbook|asus|acer|oneplus|realme|redmi|xiaomi|laptop|smartphone|phone|headphones|earbuds|watch|smartwatch|tv|television|price|buy|cost|cheap|discount|offer|deal|under|rs|inr|₹|mrp|msrp|best|flagship)\b`)
 
 	budgetPatternUnder = regexp.MustCompile(`(?i)(?:under|below|less\s+than|budget(?:\s+of)?)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?`)
 	budgetPatternRange = regexp.MustCompile(`(?i)(?:between|from)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?\s*(?:to|and|–|-)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?`)

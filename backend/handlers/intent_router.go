@@ -28,11 +28,11 @@ var (
 
 	// Live News, Temporal Updates & Commodity Market Rates (Takes precedence over shopping)
 	liveCommodities = regexp.MustCompile(`(?i)\b(gold\s+price|silver\s+price|petrol|diesel|cng|lpg\s+cylinder|sensex|nifty|stock\s+price|crypto|bitcoin|inflation\s+rate)\b`)
-	newsTemporal    = regexp.MustCompile(`(?i)\b(today|yesterday|tonight|news|breaking|latest|current|recent|recently|2026|who\s+won|match|cricket|score|weather|election|poll|launch\s+news|release\s+date|when\s+will|when\s+is|ceo\s+of|founder\s+of)\b`)
+	newsTemporal    = regexp.MustCompile(`(?i)\b(today|yesterday|tonight|news|breaking|latest|current|recent|recently|upcoming|release|released|launch|launched|announced|rumou?r|202[4-9]|who\s+won|match|cricket|score|weather|election|poll|when\s+will|when\s+is|who\s+is\s+the\s+(?:current\s+)?(?:president|prime\s+minister|ceo|governor)|president|prime\s+minister|ceo\s+of|founder\s+of|version|flagship|generation)\b`)
 
 	// Consumer Shopping Intent (Requires buying or comparison signals)
-	shoppingAction = regexp.MustCompile(`(?i)\b(price|prices|buy|cost|cheap|cheapest|deal|deals|discount|discounts|offer|offers|compare|vs|which\s+is\s+better|best\s+\w+\s+under|under\s+₹|under\s+rs|under\s+\d+k?|review\s+of|specs|specifications|where\s+to\s+buy)\b`)
-	consumerSKUs   = regexp.MustCompile(`(?i)\b(milk|curd|paneer|ghee|butter|cheese|bread|eggs|oil|atta|rice|dal|sugar|tea|coffee|soap|shampoo|detergent|biscuit|chocolate|nandini|amul|fortune|saffola|aashirvaad|iphone|samsung|oneplus|realme|redmi|macbook|laptop|earbuds|headphones|airpods|tv|television|fridge|refrigerator|washing\s+machine|ac|air\s+conditioner|shoes|sneakers)\b`)
+	shoppingAction = regexp.MustCompile(`(?i)\b(price|prices|buy|cost|cheap|cheapest|deal|deals|discount|discounts|offer|offers|compare|vs\.?|versus|which\s+is\s+better|best\s+\w+\s+under|under\s+₹|under\s+rs|under\s+\d+k?|review\s+of|specs|specifications|where\s+to\s+buy)\b`)
+	consumerSKUs   = regexp.MustCompile(`(?i)\b(milk|curd|paneer|ghee|butter|cheese|bread|eggs|oil|atta|rice|dal|sugar|tea|coffee|soap|shampoo|detergent|biscuit|chocolate|nandini|amul|fortune|saffola|aashirvaad|iphone|apple\s+watch|airpods|ipad|macbook|samsung|galaxy|pixel|android|oneplus|realme|redmi|xiaomi|sony|bose|sennheiser|laptop|earbuds|headphones|tv|television|fridge|refrigerator|washing\s+machine|ac|air\s+conditioner|shoes|sneakers)\b`)
 
 	// Direct Knowledge, Writing & Conceptual
 	directExplanations = regexp.MustCompile(`(?i)\b(explain|how\s+does|what\s+is|why\s+is|difference\s+between|how\s+to\s+write|write\s+a|draft\s+an?|poem|recipe|essay|code|debug|syntax|definition)\b`)

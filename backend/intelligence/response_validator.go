@@ -1,7 +1,10 @@
 package intelligence
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 var circularTemplates = []string{
@@ -11,10 +14,39 @@ var circularTemplates = []string{
 	"live web search returned no results",
 }
 
-// IsResponseValid checks whether the synthesized summary is meaningful, relevant, and free of circular templates.
+var (
+	outdatedCurrentYearRe = regexp.MustCompile(`(?i)\b(?:as\s+of|currently\s+in|right\s+now\s+in|here\s+in|in\s+this\s+year)\s+(?:[a-z]+\s+)?(202[0-5])\b`)
+	outdatedFutureClaimRe = regexp.MustCompile(`(?i)\b(?:expected|projected|rumou?red|scheduled|slated|will\s+likely)\s+(?:to\s+(?:launch|release|be\s+released|be\s+announced|arrive)\s+)?(?:in\s+)?(?:[a-z]+\s+)?(202[0-5])\b`)
+)
+
+// HasOutdatedTemporalAssumptions detects when a model hallucinated an outdated current year
+// (e.g. "As of 2024") or a future projection for a year that is already in the past (e.g. "expected in September 2025" when current year is 2026+).
+func HasOutdatedTemporalAssumptions(summary string, now time.Time) bool {
+	currentYear := now.UTC().Year()
+	if currentYear < 2026 {
+		return false
+	}
+	for _, re := range []*regexp.Regexp{outdatedCurrentYearRe, outdatedFutureClaimRe} {
+		matches := re.FindAllStringSubmatch(summary, -1)
+		for _, m := range matches {
+			if len(m) >= 2 {
+				if yr, err := strconv.Atoi(m[1]); err == nil && yr < currentYear {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// IsResponseValid checks whether the synthesized summary is meaningful, relevant, temporally consistent, and free of circular templates.
 func IsResponseValid(summary string, query string) bool {
 	trimmed := strings.TrimSpace(summary)
 	if len(trimmed) < 60 {
+		return false
+	}
+
+	if HasOutdatedTemporalAssumptions(trimmed, time.Now().UTC()) {
 		return false
 	}
 

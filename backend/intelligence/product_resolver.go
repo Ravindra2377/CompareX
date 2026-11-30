@@ -76,6 +76,12 @@ func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRec
 			continue
 		}
 
+		wantsMax := strings.Contains(targetLower, "max")
+		isMax := strings.Contains(prodIDLower, "max") || strings.Contains(prodNameLower, "max")
+		if wantsMax != isMax {
+			continue
+		}
+
 		// 2. Strict generation and model identifier matching (e.g., S25 vs S24, XM5 vs XM4, M3 vs M2, 17 vs 16)
 		prodTokens := extractModelTokens(prodIDLower + " " + prodNameLower)
 		if len(targetTokens) > 0 && len(prodTokens) > 0 {

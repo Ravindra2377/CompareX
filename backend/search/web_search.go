@@ -261,13 +261,13 @@ func FetchPageContent(ctx context.Context, pageURL string, maxChars int) (string
 		return "", err
 	}
 
-	rawHTML := string(bodyBytes)
+	rawHTML := strings.ToValidUTF8(string(bodyBytes), "")
 	strippedScripts := scriptRegex.ReplaceAllString(rawHTML, " ")
 	plainText := cleanHTMLText(strippedScripts)
 	safeText := SanitizePromptInjection(plainText)
 
-	if len(safeText) > maxChars {
-		safeText = safeText[:maxChars] + "..."
+	if runes := []rune(safeText); len(runes) > maxChars {
+		safeText = string(runes[:maxChars]) + "..."
 	}
 
 	return safeText, nil
@@ -279,7 +279,8 @@ func SanitizePromptInjection(text string) string {
 }
 
 func cleanHTMLText(raw string) string {
-	stripped := htmlTagRegex.ReplaceAllString(raw, " ")
+	validUTF8 := strings.ToValidUTF8(raw, "")
+	stripped := htmlTagRegex.ReplaceAllString(validUTF8, " ")
 	unescaped := html.UnescapeString(stripped)
 	fields := strings.Fields(unescaped)
 	return strings.Join(fields, " ")

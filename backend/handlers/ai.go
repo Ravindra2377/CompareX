@@ -228,6 +228,16 @@ func AIChat(c echo.Context) error {
 		})
 	}
 
+	// Inject dynamic server temporal context into AIChat system prompt
+	temporalCtx := intelligence.BuildTemporalSystemPrompt(time.Now().UTC())
+	if len(req.Messages) > 0 && req.Messages[0]["role"] == "system" {
+		req.Messages[0]["content"] = req.Messages[0]["content"] + "\n" + temporalCtx
+	} else {
+		req.Messages = append([]map[string]string{
+			{"role": "system", "content": "You are CompareZ AI." + temporalCtx},
+		}, req.Messages...)
+	}
+
 	body, err := json.Marshal(req)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
@@ -759,7 +769,7 @@ CRITICAL RULES:
 6. Do not include any text before or after the JSON object.`, query, mode, loc.City, loc.Pincode, sourcesText.String())
 
 	messages := []map[string]string{
-		{"role": "system", "content": "You are CompareZ AI Research Engine. Output a valid JSON object only. No markdown fences. No preamble."},
+		{"role": "system", "content": "You are CompareZ AI Research Engine. Output a valid JSON object only. No markdown fences. No preamble." + intelligence.BuildTemporalSystemPrompt(time.Now().UTC())},
 	}
 	for _, h := range history {
 		if content := strings.TrimSpace(h["content"]); content != "" {
@@ -1106,7 +1116,7 @@ Output valid JSON only with keys:
 - "summary": string (markdown answer)
 - "key_takeaways": array of 2-3 concise strings
 - "detailed_evidence": string (concise explanation)
-- "follow_up_questions": array of 3 relevant follow-up questions`
+- "follow_up_questions": array of 3 relevant follow-up questions` + intelligence.BuildTemporalSystemPrompt(time.Now().UTC())
 
 	messages := []map[string]string{
 		{"role": "system", "content": systemPrompt},
@@ -1136,7 +1146,7 @@ Output valid JSON only with keys:
 - "summary": string (markdown answer)
 - "key_takeaways": array of 2-3 concise strings
 - "detailed_evidence": string (concise explanation)
-- "follow_up_questions": array of 3 relevant follow-up questions`
+- "follow_up_questions": array of 3 relevant follow-up questions` + intelligence.BuildTemporalSystemPrompt(time.Now().UTC())
 
 	messages := []map[string]string{
 		{"role": "system", "content": systemPrompt},

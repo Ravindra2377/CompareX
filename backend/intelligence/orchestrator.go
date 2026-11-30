@@ -8,8 +8,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"comparez/models"
 )
@@ -73,6 +75,20 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 		fb.Metadata.DurationMs = time.Since(start).Milliseconds()
 		fb.Metadata.EstimatedTokens = (len(fb.Summary) + len(fb.DetailedEvidence)) / 4
 		fb.Metadata.ModelTier = "tier_4_fallback"
+		return fb, nil
+	}
+
+	// Guard against speculative comparisons when live web search fails and one or more target models
+	// are absent from the verified catalog.
+	if uq.IsComparison && uq.IsCommercial && len(uq.ComparisonTargets) >= 2 && searchRes.Status != "success" && len(res.Products) < len(uq.ComparisonTargets) {
+		fb := BuildAuthenticFallback(uq, res, searchRes.Sources)
+		fb.Metadata.AIStatus = "unverified_entity_guard"
+		fb.Metadata.DurationMs = time.Since(start).Milliseconds()
+		fb.Metadata.EstimatedTokens = (len(fb.Summary) + len(fb.DetailedEvidence)) / 4
+		fb.Metadata.ModelTier = "tier_4_fallback"
+		if req.OnToken != nil && fb.Summary != "" {
+			req.OnToken(fb.Summary)
+		}
 		return fb, nil
 	}
 
@@ -251,7 +267,13 @@ func buildPromptMessages(uq UnderstoodQuery, res ResolutionResult, sr SearchResu
 	var sb strings.Builder
 
 	sb.WriteString("You are CompareZ AI, an advanced consumer intelligence and product research assistant for Indian consumers.\n")
-	sb.WriteString("Answer directly, objectively, and authoritatively.\n\n")
+	sb.WriteString("Answer directly, objectively, and authoritatively.\n")
+	sb.WriteString(BuildTemporalSystemPrompt(time.Now().UTC()))
+	sb.WriteString("\n")
+
+	if entityCtx := BuildEntityReleaseStateContext(AssessEntityEvidence(uq, res, sr)); entityCtx != "" {
+		sb.WriteString(entityCtx)
+	}
 
 	if uq.IsComparison {
 		sb.WriteString("TASK: Comprehensive Side-by-Side Product Comparison.\n")
@@ -504,7 +526,11 @@ type summaryExtractor struct {
 	onToken          func(string)
 	state            int // 0: looking for "summary", 1: looking for ':', 2: looking for opening quote, 3: streaming string content, 4: done
 	inEscape         bool
-	unicodeBuf       []byte
+	inUnicode        bool
+	unicodeHex       [4]byte
+	unicodeLen       int
+	utf8Pending      []byte
+	keyBuf           strings.Builder
 	extractedSummary strings.Builder
 }
 
@@ -513,27 +539,54 @@ func newSummaryExtractor(onToken func(string)) *summaryExtractor {
 }
 
 func (s *summaryExtractor) feed(chunk string) {
-	for i := 0; i < len(chunk); i++ {
-		b := chunk[i]
+	if len(s.utf8Pending) > 0 {
+		chunk = string(s.utf8Pending) + chunk
+		s.utf8Pending = nil
+	}
+
+	// Hold back any incomplete trailing multi-byte UTF-8 sequence for the next chunk
+	for len(chunk) > 0 && !utf8.FullRuneInString(chunk) {
+		// Wait: utf8.FullRuneInString checks the first rune; check trailing bytes instead
+		break
+	}
+	if trailing := trailingIncompleteUTF8(chunk); trailing > 0 {
+		s.utf8Pending = append(s.utf8Pending[:0], chunk[len(chunk)-trailing:]...)
+		chunk = chunk[:len(chunk)-trailing]
+	}
+
+	for _, r := range chunk {
 		switch s.state {
 		case 0:
-			s.extractedSummary.WriteByte(b)
-			if strings.Contains(s.extractedSummary.String(), `"summary"`) {
-				s.extractedSummary.Reset()
+			s.keyBuf.WriteRune(r)
+			if strings.Contains(s.keyBuf.String(), `"summary"`) {
+				s.keyBuf.Reset()
 				s.state = 1
 			}
 		case 1:
-			if b == ':' {
+			if r == ':' {
 				s.state = 2
 			}
 		case 2:
-			if b == '"' {
+			if r == '"' {
 				s.state = 3
 			}
 		case 3:
+			if s.inUnicode {
+				s.unicodeHex[s.unicodeLen] = byte(r)
+				s.unicodeLen++
+				if s.unicodeLen == 4 {
+					s.inUnicode = false
+					s.unicodeLen = 0
+					if code, err := strconv.ParseUint(string(s.unicodeHex[:]), 16, 32); err == nil {
+						s.emit(string(rune(code)))
+					}
+				}
+				continue
+			}
+
 			if s.inEscape {
 				s.inEscape = false
-				switch b {
+				switch r {
 				case 'n':
 					s.emit("\n")
 				case 't':
@@ -546,27 +599,50 @@ func (s *summaryExtractor) feed(chunk string) {
 					s.emit(`\`)
 				case '/':
 					s.emit("/")
+				case 'u':
+					s.inUnicode = true
+					s.unicodeLen = 0
 				default:
-					s.emit(string(b))
+					s.emit(string(r))
 				}
 				continue
 			}
 
-			if b == '\\' {
+			if r == '\\' {
 				s.inEscape = true
 				continue
 			}
 
-			if b == '"' {
+			if r == '"' {
 				s.state = 4
 				continue
 			}
 
-			s.emit(string(b))
+			s.emit(string(r))
 		case 4:
 			// Summary closed
 		}
 	}
+}
+
+// trailingIncompleteUTF8 returns the number of trailing bytes (1..3) that start a multi-byte
+// UTF-8 rune at the end of s without completing it.
+func trailingIncompleteUTF8(s string) int {
+	n := len(s)
+	for i := 1; i <= 3 && i <= n; i++ {
+		b := s[n-i]
+		if b < 0x80 {
+			return 0
+		}
+		if (b & 0xC0) == 0xC0 {
+			// Leading byte of a multi-byte sequence
+			if !utf8.FullRuneInString(s[n-i:]) {
+				return i
+			}
+			return 0
+		}
+	}
+	return 0
 }
 
 func (s *summaryExtractor) emit(str string) {

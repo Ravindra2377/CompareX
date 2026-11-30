@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"comparez/intelligence"
 	"comparez/models"
 
 	"github.com/labstack/echo/v4"
@@ -293,7 +294,7 @@ Rules:
 		"messages": []map[string]interface{}{
 			{
 				"role":    "system",
-				"content": systemPrompt,
+				"content": systemPrompt + intelligence.BuildTemporalSystemPrompt(time.Now().UTC()),
 			},
 			{
 				"role": "user",
