@@ -66,7 +66,29 @@ const ConversationService = {
         if (resp.ok) {
           const data = await resp.json();
           if (Array.isArray(data)) {
-            const sorted = sortConversations(data);
+            let existingById = {};
+            try {
+              const rawLocal = await AsyncStorage.getItem(storageKey);
+              if (rawLocal) {
+                for (const c of JSON.parse(rawLocal)) {
+                  if (c?.id) existingById[String(c.id)] = c;
+                }
+              }
+            } catch {}
+
+            const merged = data.map((conv) => {
+              const local = existingById[String(conv.id)];
+              if (!local) return conv;
+              const hasBackendMessages = Array.isArray(conv.messages) && conv.messages.length > 0;
+              const hasLocalMessages = Array.isArray(local.messages) && local.messages.length > 0;
+              return {
+                ...conv,
+                messages: hasBackendMessages ? conv.messages : (hasLocalMessages ? local.messages : conv.messages),
+                pinned: conv.pinned !== undefined ? conv.pinned : Boolean(local.pinned),
+              };
+            });
+
+            const sorted = sortConversations(merged);
             // Cache locally for offline availability under the active account's key
             await AsyncStorage.setItem(storageKey, JSON.stringify(sorted));
             return sorted;
@@ -239,7 +261,15 @@ const ConversationService = {
       let list = raw ? JSON.parse(raw) : [];
       const idx = list.findIndex((c) => String(c.id) === String(conv.id));
       if (idx >= 0) {
-        list[idx] = { ...list[idx], ...conv, updated_at: new Date().toISOString() };
+        const existing = list[idx];
+        list[idx] = {
+          ...existing,
+          ...conv,
+          // Preserve renamed title and pinned status on follow-up turns
+          title: existing.title || conv.title,
+          pinned: existing.pinned !== undefined ? existing.pinned : Boolean(conv.pinned),
+          updated_at: new Date().toISOString(),
+        };
       } else {
         list.unshift({ pinned: false, ...conv, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
       }

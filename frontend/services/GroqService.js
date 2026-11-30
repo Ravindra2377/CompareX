@@ -10,6 +10,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../config/api";
 import { secureStorage } from "./secureStorage";
+import { getDeviceId, getPreferencesStorageKey } from "./DiscoverService";
 
 const PROXY_CHAT_URL = `${API_URL}/ai/chat`;
 const PROXY_AUDIO_URL = `${API_URL}/ai/transcribe`;
@@ -25,13 +26,7 @@ export const MODELS = {
  */
 async function getUserPreferencesContext() {
   try {
-    const rawUser = await secureStorage.getItem("userData");
-    let key = "@comparez_discover_preferences_guest";
-    if (rawUser) {
-      const user = JSON.parse(rawUser);
-      const uid = user?.id || user?.email || user?.userId;
-      if (uid) key = `@comparez_discover_preferences_user_${uid}`;
-    }
+    const key = await getPreferencesStorageKey();
     const raw = await AsyncStorage.getItem(key);
     if (raw) {
       const prefs = JSON.parse(raw);
@@ -341,11 +336,15 @@ CRITICAL RULES:
 
     // 1. First attempt: Dedicated CompareZ Backend AI Research Orchestrator
     try {
-      const token = await secureStorage.getItem("userToken");
+      const [token, deviceId] = await Promise.all([
+        secureStorage.getItem("userToken"),
+        getDeviceId(),
+      ]);
       const resp = await fetch(`${API_URL}/ai/research`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "X-Device-ID": deviceId,
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
@@ -442,13 +441,17 @@ RULES:
     let receivedTokens = false;
 
     try {
-      const token = await secureStorage.getItem("userToken");
+      const [token, deviceId] = await Promise.all([
+        secureStorage.getItem("userToken"),
+        getDeviceId(),
+      ]);
       const resp = await fetch(`${API_URL}/ai/research/stream`, {
         method: "POST",
         signal,
         headers: {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
+          "X-Device-ID": deviceId,
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({

@@ -16,7 +16,7 @@ export const DISCOVER_TABS = [
 ];
 
 let cachedDeviceId = null;
-async function getDeviceId() {
+export async function getDeviceId() {
   if (cachedDeviceId) return cachedDeviceId;
   try {
     let id = await AsyncStorage.getItem("@comparez_device_id");
@@ -362,11 +362,14 @@ const DiscoverService = {
       await AsyncStorage.setItem(key, JSON.stringify(preferences));
 
       const headers = await getAuthHeaders();
-      await fetch(`${API_URL}/ai/discover/preferences`, {
+      const resp = await fetch(`${API_URL}/ai/discover/preferences`, {
         method: "POST",
         headers,
         body: JSON.stringify(preferences),
       });
+      if (!resp.ok) {
+        return false;
+      }
       return true;
     } catch {
       return false;

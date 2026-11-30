@@ -135,5 +135,50 @@ describe("ConversationService", () => {
       list = await ConversationService.listConversations();
       expect(list.length).toBe(0);
     });
+
+    it("preserves renamed title and pinned status on follow-up saveLocalConversation updates", async () => {
+      secureStorage.getItem.mockResolvedValue(null);
+      await ConversationService.saveLocalConversation({ id: "local-50", title: "Original Query" });
+      await ConversationService.renameConversation("local-50", "Custom Renamed Title");
+      await ConversationService.togglePinConversation("local-50", true);
+
+      // Follow-up turn passes a new prompt as title
+      await ConversationService.saveLocalConversation({
+        id: "local-50",
+        title: "Follow-up prompt text",
+        messages: [{ role: "user", content: "Follow-up" }],
+      });
+
+      const list = await ConversationService.listConversations();
+      expect(list[0].title).toBe("Custom Renamed Title");
+      expect(list[0].pinned).toBe(true);
+      expect(list[0].messages.length).toBe(1);
+    });
+
+    it("preserves cached offline messages when backend listConversations returns summaries without messages", async () => {
+      secureStorage.getItem.mockImplementation(async (key) => {
+        if (key === "userToken") return "mock-jwt-token";
+        if (key === "userData") return JSON.stringify({ id: "user_123" });
+        return null;
+      });
+      storage["comparez_saved_conversations_user_123"] = JSON.stringify([
+        {
+          id: 101,
+          title: "iPhone vs Galaxy",
+          pinned: true,
+          messages: [{ role: "user", content: "Compare" }, { role: "assistant", content: "Summary" }],
+        },
+      ]);
+
+      global.fetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => [{ id: 101, title: "iPhone vs Galaxy", pinned: true, updated_at: "2026-11-30" }],
+      });
+
+      const res = await ConversationService.listConversations();
+      expect(res[0].messages).toHaveLength(2);
+      const cached = JSON.parse(storage["comparez_saved_conversations_user_123"]);
+      expect(cached[0].messages).toHaveLength(2);
+    });
   });
 });
