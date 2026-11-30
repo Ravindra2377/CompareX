@@ -520,7 +520,7 @@ const LibraryScreen = ({ navigation }) => {
           <View style={[styles.cardTag, { backgroundColor: `${themeColors.primary}18` }]}>
             <Ionicons name={isConv ? "chatbubbles" : "sparkles"} size={11} color={themeColors.primary} />
             <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.primary, marginLeft: 4 }]}>
-              {isConv ? (item.mode || "RESEARCH").toUpperCase() : "SAVED NOTE"}
+              {isConv ? (item.mode && item.mode !== "all" ? item.mode : "RESEARCH").toUpperCase() : "SAVED NOTE"}
             </Text>
           </View>
           {item.pinned && (

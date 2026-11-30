@@ -44,7 +44,6 @@ import TermsScreen from "./screens/TermsScreen";
 import MealPlannerScreen from "./screens/MealPlannerScreen";
 import InAppBrowser from "./components/InAppBrowser";
 import CustomTabBar from "./components/CustomTabBar";
-import AICopilot from "./components/AICopilot";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -262,10 +261,6 @@ const AppNav = () => {
             </>
           )}
         </Stack.Navigator>
-        {/* AICopilot must be inside NavigationContainer to use useNavigationState */}
-        {userToken !== null && (
-          <AICopilot activeRouteName={activeRouteName} />
-        )}
       </View>
     </NavigationContainer>
   );

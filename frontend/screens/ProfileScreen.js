@@ -18,6 +18,8 @@ import LocationPickerModal from "../components/LocationPickerModal";
 import BrandHeader from "../components/BrandHeader";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
+import DiscoverService from "../services/DiscoverService";
+import ConversationService from "../services/ConversationService";
 
 const MENU = [
   {
@@ -43,7 +45,8 @@ const MENU = [
 const ProfileScreen = () => {
   const { user, logout } = useContext(AuthContext);
   const navigation = useNavigation();
-  const { themeColors, isDark, toggleTheme } = useTheme();
+  const { themeColors, isDark, themeMode, toggleTheme } = useTheme();
+  const [aiMemoryEnabled, setAiMemoryEnabled] = useState(true);
 
   const [locationCity, setLocationCity] = useState("");
   const [locationPincode, setLocationPincode] = useState("");
@@ -55,6 +58,44 @@ const ProfileScreen = () => {
       setLocationPincode(loc.pincode || "");
     });
   }, []);
+
+  useEffect(() => {
+    DiscoverService.getPreferences().then((prefs) => {
+      setAiMemoryEnabled(prefs?.ai_memory_enabled !== false);
+    });
+  }, []);
+
+  const handleToggleMemory = async (next) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setAiMemoryEnabled(next);
+    const existing = await DiscoverService.getPreferences();
+    const ok = await DiscoverService.savePreferences({ ...existing, ai_memory_enabled: next });
+    if (!ok) {
+      setAiMemoryEnabled(!next);
+      Alert.alert("Couldn't save", "Your memory setting could not be saved. Check your connection and try again.");
+    }
+  };
+
+  const handleClearChats = () => {
+    Alert.alert(
+      "Delete chat history?",
+      "This permanently deletes your saved conversations, saved answers and recent searches from this device and your account. Wishlist, articles and collections are kept.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            const ok = await ConversationService.clearAllConversations();
+            Haptics.notificationAsync(
+              ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error,
+            );
+            Alert.alert(ok ? "Deleted" : "Couldn't delete", ok ? "Your chat history has been deleted." : "Nothing was deleted. Check your connection and try again.");
+          },
+        },
+      ],
+    );
+  };
 
   const saveLocation = async () => {
     if (!locationPincode || locationPincode.length < 5) {
@@ -148,31 +189,82 @@ const ProfileScreen = () => {
           {/* Settings Section */}
           <Text style={[styles.groupLabel, { color: themeColors.inkSoft }]}>SETTINGS & SUPPORT</Text>
           <View style={styles.menuSection}>
-            {/* Theme Toggle */}
+            {/* Appearance */}
             <View
-              style={[
-                styles.menuItem,
-                {
-                  backgroundColor: themeColors.card,
-                  borderColor: themeColors.line,
-                },
-              ]}
+              style={[styles.menuItem, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}
             >
               <Ionicons name="moon" size={18} color={themeColors.aubergine} />
               <View style={styles.menuInfo}>
-                <Text style={[FONTS.uiBodyBold, { fontSize: 13.5, color: themeColors.ink }]}>Dark mode</Text>
-                <Text style={[FONTS.uiBody, { fontSize: 11.5, color: themeColors.inkSoft, marginTop: 2 }]}>Switch app theme</Text>
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13.5, color: themeColors.ink }]}>Appearance</Text>
+                <View style={{ flexDirection: "row", marginTop: 8, gap: 6 }}>
+                  {[
+                    { id: "system", label: "System" },
+                    { id: "light", label: "Light" },
+                    { id: "dark", label: "Dark" },
+                  ].map((opt) => {
+                    const active = themeMode === opt.id;
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                          toggleTheme(opt.id);
+                        }}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: 14,
+                          borderWidth: 1,
+                          borderColor: active ? themeColors.primary : themeColors.line,
+                          backgroundColor: active ? themeColors.primary : "transparent",
+                        }}
+                      >
+                        <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: active ? "#FFFFFF" : themeColors.inkSoft }]}>
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+
+            {/* AI memory */}
+            <View
+              style={[styles.menuItem, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}
+            >
+              <Ionicons name="sparkles-outline" size={18} color={themeColors.primary} />
+              <View style={styles.menuInfo}>
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13.5, color: themeColors.ink }]}>AI memory</Text>
+                <Text style={[FONTS.uiBody, { fontSize: 11.5, color: themeColors.inkSoft, marginTop: 2 }]}>
+                  {aiMemoryEnabled
+                    ? "Saves chats and uses your interests to personalise answers"
+                    : "Off: chats and searches are not saved or personalised"}
+                </Text>
               </View>
               <Switch
-                value={isDark}
-                onValueChange={(val) => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  toggleTheme(val ? "dark" : "light");
-                }}
+                value={aiMemoryEnabled}
+                onValueChange={handleToggleMemory}
                 trackColor={{ false: themeColors.line, true: themeColors.ink }}
                 thumbColor={"#FFF"}
               />
             </View>
+
+            {/* Delete chat history */}
+            <TouchableOpacity
+              style={[styles.menuItem, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}
+              activeOpacity={0.6}
+              onPress={handleClearChats}
+            >
+              <Ionicons name="trash-outline" size={18} color={themeColors.tomato} />
+              <View style={styles.menuInfo}>
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13.5, color: themeColors.ink }]}>Delete chat history</Text>
+                <Text style={[FONTS.uiBody, { fontSize: 11.5, color: themeColors.inkSoft, marginTop: 2 }]}>
+                  Remove saved conversations and searches
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={themeColors.inkFaint} />
+            </TouchableOpacity>
 
             {MENU.map((item, index) => {
               const baseColor = themeColors[item.color] || themeColors.inkSoft;

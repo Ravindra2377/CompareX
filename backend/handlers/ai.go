@@ -1577,3 +1577,22 @@ func UpdateConversation(c echo.Context) error {
 
 	return c.JSON(http.StatusOK, conv)
 }
+
+// DeleteAllConversations removes every saved conversation for the authenticated user.
+// DELETE /ai/conversations
+func DeleteAllConversations(c echo.Context) error {
+	userID, ok := authenticatedUserID(c)
+	if !ok {
+		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Authentication required"})
+	}
+
+	if database.GormDB == nil {
+		return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+	}
+
+	if err := database.GormDB.Where("user_id = ?", userID).Delete(&models.Conversation{}).Error; err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to delete conversations"})
+	}
+
+	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+}

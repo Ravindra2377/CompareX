@@ -68,7 +68,8 @@ const AIResearchScreen = ({ navigation, route }) => {
   const { toggleWishlist, isInWishlist } = useContext(WishlistContext);
 
   const [query, setQuery] = useState("");
-  const [activeMode, setActiveMode] = useState(mode);
+  // Unified AI: no manual mode selection; the backend classifies intent per question.
+  const activeMode = "all";
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeStep, setActiveStep] = useState(1);
@@ -96,6 +97,7 @@ const AIResearchScreen = ({ navigation, route }) => {
   const abortControllerRef = useRef(null);
   const scrollRef = useRef(null);
   const historyRef = useRef([]);
+  const localSessionRef = useRef(null);
 
   // Load user location for accurate quick-commerce pricing
   useEffect(() => {
@@ -143,6 +145,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       abortControllerRef.current.abort();
     }
     setConversationId(null);
+    localSessionRef.current = null;
     setMessages([]);
     historyRef.current = [];
     setStreamingText("");
@@ -166,7 +169,6 @@ const AIResearchScreen = ({ navigation, route }) => {
       const conv = await ConversationService.getConversation(targetConvId);
       if (conv) {
         setConversationId(conv.id);
-        if (conv.mode) setActiveMode(conv.mode);
         const restoredMessages = (conv.messages || []).map((m) => {
           if (m.role === "user") {
             return {
@@ -549,13 +551,18 @@ const AIResearchScreen = ({ navigation, route }) => {
 
       if (isCancelled) return;
 
-      if (result.conversationId) {
-        setConversationId(result.conversationId);
+      // Stable session id: backend id when saved, otherwise one local id reused for the whole chat (guests)
+      if (!localSessionRef.current) {
+        localSessionRef.current = `local-${Date.now()}`;
+      }
+      const sessionId = result.conversationId || conversationId || localSessionRef.current;
+      if (sessionId !== conversationId) {
+        setConversationId(sessionId);
       }
 
       // Persist local conversation cache with visual analysis and verified products
       ConversationService.saveLocalConversation({
-        id: result.conversationId || conversationId || `local-${Date.now()}`,
+        id: sessionId,
         title: promptText || userMessage.text,
         mode: activeMode,
         messages: [
@@ -615,14 +622,18 @@ const AIResearchScreen = ({ navigation, route }) => {
         }
         return;
       }
+      const isRateLimited = /429|rate limit/i.test(String(err?.message || err?.status || ""));
       const errorMsg = {
         id: `ai-error-${Date.now()}`,
         role: "assistant",
+        isError: true,
         data: {
-          summary: "I encountered an issue gathering live research data. Please check your connection or tap retry.",
-          keyTakeaways: ["Temporary connection interruption"],
+          summary: isRateLimited
+            ? "You're asking quickly. Please wait a few seconds and tap **Retry**."
+            : "I couldn't complete that request. Please check your connection and tap **Retry**. Your question is saved.",
+          keyTakeaways: [],
           sources: [],
-          followUps: ["Try asking again", "Check network connection"],
+          followUps: [],
         },
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
@@ -719,52 +730,6 @@ const AIResearchScreen = ({ navigation, route }) => {
           </View>
         }
       />
-
-      {/* ── Mode Switcher Pills ── */}
-      <View style={[styles.modesBar, { borderBottomColor: themeColors.line }]}>
-        {[
-          { id: "all", label: "Overview", icon: "sparkles" },
-          { id: "research", label: "Web Research", icon: "globe-outline" },
-          { id: "compare", label: "Compare Prices", icon: "pricetags-outline" },
-          { id: "shopping", label: "Buying Advice", icon: "basket-outline" },
-        ].map((item) => {
-          const isActive = activeMode === item.id;
-          return (
-            <TouchableOpacity
-              key={item.id}
-              style={[
-                styles.modePill,
-                {
-                  backgroundColor: isActive ? themeColors.primary : themeColors.card,
-                  borderColor: isActive ? themeColors.primary : themeColors.line,
-                },
-              ]}
-              onPress={() => {
-                setActiveMode(item.id);
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              }}
-            >
-              <Ionicons
-                name={item.icon}
-                size={13}
-                color={isActive ? "#FFFFFF" : themeColors.inkSoft}
-              />
-              <Text
-                style={[
-                  FONTS.uiBodyBold,
-                  {
-                    fontSize: 12,
-                    marginLeft: 4,
-                    color: isActive ? "#FFFFFF" : themeColors.inkSoft,
-                  },
-                ]}
-              >
-                {item.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
 
       {/* ── Messages Stream ── */}
       <ScrollView
@@ -950,6 +915,17 @@ const AIResearchScreen = ({ navigation, route }) => {
                     if (src && src.url) openSourceUrl(src.url);
                   }}
                 />
+
+                {msg.isError && (
+                  <TouchableOpacity
+                    style={[styles.retryBtn, { backgroundColor: themeColors.primary }]}
+                    onPress={() => handleRegenerate(index)}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="reload-outline" size={14} color="#FFFFFF" />
+                    <Text style={[FONTS.uiBodyBold, { color: "#FFFFFF", fontSize: 13, marginLeft: 6 }]}>Retry</Text>
+                  </TouchableOpacity>
+                )}
 
                 {/* Reliability & Verification Limitations Notice */}
                 {aiData.metadata?.limitations && aiData.metadata.limitations.length > 0 && (
@@ -1672,6 +1648,15 @@ const AIResearchScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
+  retryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
+    marginTop: 10,
+  },
   container: {
     flex: 1,
   },

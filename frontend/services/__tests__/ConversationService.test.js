@@ -181,4 +181,31 @@ describe("ConversationService", () => {
       expect(cached[0].messages).toHaveLength(2);
     });
   });
+
+  describe("clearAllConversations", () => {
+    it("clears local data for guests", async () => {
+      secureStorage.getItem.mockResolvedValue(null);
+      await ConversationService.saveLocalConversation({ id: "local-7", title: "Temp" });
+      storage["comparez_saved_research"] = "[1]";
+      storage["comparex_search_history"] = "[\"q\"]";
+
+      expect(await ConversationService.clearAllConversations()).toBe(true);
+      expect(await ConversationService.listConversations()).toEqual([]);
+      expect(storage["comparez_saved_research"]).toBeUndefined();
+      expect(storage["comparex_search_history"]).toBeUndefined();
+    });
+
+    it("keeps local data when the server deletion fails", async () => {
+      secureStorage.getItem.mockImplementation(async (key) => {
+        if (key === "userToken") return "tok";
+        if (key === "userData") return JSON.stringify({ id: "u1" });
+        return null;
+      });
+      storage["comparez_saved_conversations_u1"] = JSON.stringify([{ id: 1, title: "Keep" }]);
+      global.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
+
+      expect(await ConversationService.clearAllConversations()).toBe(false);
+      expect(storage["comparez_saved_conversations_u1"]).toBeDefined();
+    });
+  });
 });

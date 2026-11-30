@@ -386,6 +386,11 @@ func GetDiscoverFeed(c echo.Context) error {
 	copy(currentArticles, discoverArticles)
 	discoverMu.Unlock()
 
+	// Fresh headlines from permitted live feeds come first so Discover changes over time.
+	if live := getLiveDiscoverArticles(); len(live) > 0 {
+		currentArticles = append(append([]models.DiscoverArticle{}, live...), currentArticles...)
+	}
+
 	// 1. Fetch user interest preferences and spending habits for full feed personalization
 	var preferredTopics []string
 	spendingHabit := "value_for_money"
@@ -576,6 +581,10 @@ func GetDiscoverArticle(c echo.Context) error {
 		}
 	}
 	discoverMu.RUnlock()
+
+	if a, ok := findLiveDiscoverArticle(id); ok {
+		return c.JSON(http.StatusOK, a)
+	}
 
 	// Query PostgreSQL if not in current cache
 	if database.GormDB != nil {

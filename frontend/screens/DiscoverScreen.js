@@ -315,11 +315,11 @@ export default function DiscoverScreen({ navigation }) {
             style={styles.doneBtn}
             onPress={async () => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              const existingPrefs = await DiscoverService.getPreferences();
               await DiscoverService.savePreferences({
+                ...existingPrefs,
                 interests: selectedTopics,
-                spending_habit: "value_for_money",
-                preferred_brands: [],
-                ai_memory_enabled: true,
+                ai_memory_enabled: existingPrefs?.ai_memory_enabled !== false,
               });
               setPrefModalVisible(false);
               loadFeed(activeTab);

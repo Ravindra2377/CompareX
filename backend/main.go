@@ -71,6 +71,7 @@ func main() {
 		AllowMethods: []string{
 			http.MethodGet,
 			http.MethodPost,
+			http.MethodPatch,
 			http.MethodDelete,
 			http.MethodOptions,
 		},
@@ -80,6 +81,7 @@ func main() {
 			echo.HeaderAccept,
 			echo.HeaderAuthorization,
 			"X-Request-ID",
+			"X-Device-ID",
 		},
 		MaxAge: 600,
 	}))
@@ -168,6 +170,7 @@ func main() {
 	e.POST("/ai/research", handlers.AIResearch, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("64K"))
 	e.POST("/ai/research/stream", handlers.AIResearchStream, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("64K"))
 	protected.GET("/ai/conversations", handlers.ListConversations)
+	protected.DELETE("/ai/conversations", handlers.DeleteAllConversations)
 	protected.GET("/ai/conversations/:id", handlers.GetConversation)
 	protected.PATCH("/ai/conversations/:id", handlers.UpdateConversation)
 	protected.DELETE("/ai/conversations/:id", handlers.DeleteConversation)

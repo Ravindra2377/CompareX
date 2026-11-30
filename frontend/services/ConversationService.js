@@ -236,6 +236,37 @@ const ConversationService = {
     }
   },
 
+  /**
+   * Deletes every saved conversation (server copy for signed-in users, plus the local cache).
+   * Returns false without touching local data if the server deletion fails.
+   */
+  async clearAllConversations() {
+    const storageKey = await getAccountStorageKey();
+    try {
+      const token = await secureStorage.getItem("userToken");
+      if (token) {
+        const resp = await fetch(`${API_URL}/ai/conversations`, {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        if (!resp.ok && resp.status !== 404) return false;
+      }
+    } catch {
+      return false;
+    }
+    try {
+      await AsyncStorage.removeItem(storageKey);
+      await AsyncStorage.removeItem("comparez_saved_research");
+      await AsyncStorage.removeItem("comparex_search_history");
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   async renameConversation(id, title) {
     const trimmed = String(title || "").trim();
     if (!trimmed) return false;
