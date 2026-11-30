@@ -437,12 +437,35 @@ const ProductIntelligenceService = {
     }
 
     if (query) {
+      const extractModelTokens = (str) =>
+        (str || "")
+          .toLowerCase()
+          .split(/\s+/)
+          .map((t) => t.replace(/[()[\].,:;!?"']/g, ""))
+          .filter((t) => /\d/.test(t) && t !== "5g" && t !== "4g" && !/(gb|tb|mah|hz)$/.test(t));
+
+      const qModelTokens = extractModelTokens(query);
+
       list = list
         .map((p) => {
           let score = 0;
           const pName = p.name?.toLowerCase() || "";
           const pId = p.id?.toLowerCase() || "";
           const pBrand = p.brand?.toLowerCase() || "";
+          const pIdentity = `${pId} ${pName}`;
+
+          // Strict model generation & variant conflict exclusion when query specifies a model number
+          if (qModelTokens.length > 0) {
+            for (const mod of ["ultra", "pro", "max", "plus"]) {
+              if (query.includes(mod) !== pIdentity.includes(mod)) {
+                return { ...p, _score: -1 };
+              }
+            }
+            const pModelTokens = extractModelTokens(pIdentity);
+            if (pModelTokens.length > 0 && !qModelTokens.some((qt) => pModelTokens.includes(qt))) {
+              return { ...p, _score: -1 };
+            }
+          }
 
           // Exact model alias matching
           if ((query === "xm5" || query === "wh-1000xm5" || query === "wh1000xm5" || query === "sony xm5") && pId.includes("wh1000xm5")) {

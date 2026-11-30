@@ -138,7 +138,9 @@ const SearchScreen = ({ navigation, route }) => {
           ]);
           const combined = [];
           if (prodsA && prodsA[0]) combined.push(prodsA[0]);
-          if (prodsB && prodsB[0]) combined.push(prodsB[0]);
+          if (prodsB && prodsB[0] && (!combined[0] || combined[0].id !== prodsB[0].id)) {
+            combined.push(prodsB[0]);
+          }
 
           if (combined.length >= 2) {
             const matrix = await ProductIntelligenceService.compareProducts(

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"comparez/database"
+	"comparez/intelligence"
 	"comparez/models"
 	"comparez/search"
 
@@ -27,12 +28,82 @@ var (
 	verifiedProductIntelligence = append([]models.ProductIntelligenceRecord(nil), models.VerifiedProductCatalog...)
 )
 
+func extractProductModelTokens(s string) []string {
+	var tokens []string
+	for _, field := range strings.Fields(strings.ToLower(s)) {
+		clean := strings.Trim(field, "()[].,:;!?\"'")
+		if clean == "" || clean == "5g" || clean == "4g" || strings.HasSuffix(clean, "gb") || strings.HasSuffix(clean, "tb") || strings.HasSuffix(clean, "mah") || strings.HasSuffix(clean, "hz") {
+			continue
+		}
+		hasDigit := false
+		for i := 0; i < len(clean); i++ {
+			if clean[i] >= '0' && clean[i] <= '9' {
+				hasDigit = true
+				break
+			}
+		}
+		if hasDigit {
+			tokens = append(tokens, clean)
+		}
+	}
+	return tokens
+}
+
+func hasModelOrVariantConflict(queryLower, prodIDLower, prodNameLower string) bool {
+	identity := prodIDLower + " " + prodNameLower
+
+	// 1. Strict variant qualifier matching (Pro, Max, Ultra, Plus) when query names a specific model generation
+	qTokens := extractProductModelTokens(queryLower)
+	pTokens := extractProductModelTokens(identity)
+
+	if len(qTokens) > 0 {
+		for _, mod := range []string{"ultra", "pro", "max", "plus"} {
+			wantsMod := strings.Contains(queryLower, mod)
+			isMod := strings.Contains(identity, mod)
+			if wantsMod != isMod {
+				return true
+			}
+		}
+
+		// 2. Strict model generation matching (e.g. 15 vs 16, 18 vs 16, s24 vs s25, m4 vs m3, xm4 vs xm5)
+		if len(pTokens) > 0 {
+			hasOverlap := false
+			for _, qt := range qTokens {
+				for _, pt := range pTokens {
+					if qt == pt {
+						hasOverlap = true
+						break
+					}
+				}
+			}
+			if !hasOverlap {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func synthesizeFallbackFromWebSources(query, category string) ([]models.ProductIntelligenceRecord, error) {
+	uq := intelligence.AnalyzeQuery(query, "shopping")
+	if category != "" && !strings.EqualFold(category, "all") {
+		uq.Category = category
+	}
+	uq.IsCommercial = true
+	sr := intelligence.FetchSearchEvidence(context.Background(), uq)
+	if len(sr.Sources) == 0 {
+		return nil, fmt.Errorf("no web sources found for %s", query)
+	}
+	enriched := intelligence.EnrichProductsFromSearchEvidence(uq, intelligence.ResolutionResult{}, sr)
+	if len(enriched.Products) == 0 {
+		return nil, fmt.Errorf("could not synthesize product from web sources for %s", query)
+	}
+	return enriched.Products, nil
+}
+
 // discoverProductsFromWeb retrieves live external evidence from permitted web search and synthesizes verified product intelligence records.
 func discoverProductsFromWeb(ctx context.Context, req models.ProductDiscoveryRequest) ([]models.ProductIntelligenceRecord, error) {
 	apiKey := os.Getenv("GROQ_API_KEY")
-	if apiKey == "" {
-		return nil, fmt.Errorf("GROQ_API_KEY not configured")
-	}
 
 	searchQuery := strings.TrimSpace(req.Query)
 	if searchQuery == "" {
@@ -49,9 +120,14 @@ func discoverProductsFromWeb(ctx context.Context, req models.ProductDiscoveryReq
 	}
 
 	// 1. Perform live web search for manufacturer specs and credible benchmarks
-	retrievedSources, err := search.SearchWeb(ctx, searchQuery+" specifications review price", 6)
+	normalizedSearchQuery := intelligence.NormalizeConsumerQuery(searchQuery)
+	retrievedSources, err := search.SearchWeb(ctx, normalizedSearchQuery+" official technical specifications", 6)
 	if err != nil || len(retrievedSources) == 0 {
 		return nil, fmt.Errorf("no web evidence retrieved: %v", err)
+	}
+
+	if apiKey == "" {
+		return synthesizeFallbackFromWebSources(normalizedSearchQuery, req.Category)
 	}
 
 	var sourcesText strings.Builder
@@ -109,7 +185,7 @@ Output JSON format:
 	payload := map[string]interface{}{
 		"model": "openai/gpt-oss-20b",
 		"messages": []map[string]string{
-			{"role": "system", "content": systemPrompt},
+			{"role": "system", "content": systemPrompt + intelligence.BuildTemporalSystemPrompt(time.Now().UTC())},
 			{"role": "user", "content": userPrompt},
 		},
 		"response_format": map[string]string{"type": "json_object"},
@@ -155,7 +231,10 @@ Output JSON format:
 	var parsedWrap struct {
 		Products []models.ProductIntelligenceRecord `json:"products"`
 	}
-	if err := json.Unmarshal([]byte(chatResp.Choices[0].Message.Content), &parsedWrap); err != nil {
+	if err := json.Unmarshal([]byte(chatResp.Choices[0].Message.Content), &parsedWrap); err != nil || len(parsedWrap.Products) == 0 {
+		if fbProds, fbErr := synthesizeFallbackFromWebSources(normalizedSearchQuery, req.Category); fbErr == nil && len(fbProds) > 0 {
+			return fbProds, nil
+		}
 		return nil, fmt.Errorf("failed to parse products json: %v", err)
 	}
 
@@ -231,7 +310,8 @@ Output JSON format:
 
 // discoverLocalOrWeb gathers product intelligence candidates across PostgreSQL cache, seed repository, and live web search.
 func discoverLocalOrWeb(ctx context.Context, req models.ProductDiscoveryRequest) ([]models.ProductIntelligenceRecord, error) {
-	queryLower := strings.ToLower(strings.TrimSpace(req.Query))
+	normalizedQuery := intelligence.NormalizeConsumerQuery(req.Query)
+	queryLower := strings.ToLower(strings.TrimSpace(normalizedQuery))
 	catLower := strings.ToLower(strings.TrimSpace(req.Category))
 	brandLower := strings.ToLower(strings.TrimSpace(req.Brand))
 
@@ -303,6 +383,11 @@ func discoverLocalOrWeb(ctx context.Context, req models.ProductDiscoveryRequest)
 		prodIDLower := strings.ToLower(prod.ID)
 
 		if queryLower != "" {
+			// Reject local catalog products that conflict with requested model generation or variant tier (e.g. iPhone 15 or iPhone 18 Pro must NOT match iPhone 16)
+			if hasModelOrVariantConflict(queryLower, prodIDLower, prodNameLower) {
+				continue
+			}
+
 			// Exact model alias and variant matching for consumer convenience
 			if (queryLower == "xm5" || queryLower == "wh-1000xm5" || queryLower == "wh1000xm5" || queryLower == "sony xm5") && strings.Contains(prodIDLower, "wh1000xm5") {
 				score += 150
