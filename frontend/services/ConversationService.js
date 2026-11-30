@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../config/api";
 import { secureStorage } from "./secureStorage";
+import { getPreferencesStorageKey } from "./DiscoverService";
 
 const BASE_CONVERSATIONS_KEY = "comparez_saved_conversations";
 
@@ -21,13 +22,7 @@ async function getAccountStorageKey() {
 
 async function isConversationAutoSaveEnabled() {
   try {
-    let prefKey = "@comparez_discover_preferences_guest";
-    const rawUser = await secureStorage.getItem("userData");
-    if (rawUser) {
-      const user = JSON.parse(rawUser);
-      const uid = user?.id || user?.email || user?.userId;
-      if (uid) prefKey = `@comparez_discover_preferences_${uid}`;
-    }
+    const prefKey = await getPreferencesStorageKey();
     const rawPrefs = await AsyncStorage.getItem(prefKey);
     if (rawPrefs) {
       const parsed = JSON.parse(rawPrefs);

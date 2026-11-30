@@ -44,6 +44,10 @@ async function getAccountStorageKey(prefix) {
   return `${prefix}_dev_${devId}`;
 }
 
+export async function getPreferencesStorageKey() {
+  return getAccountStorageKey("@comparez_discover_preferences");
+}
+
 async function getAuthHeaders() {
   const devId = await getDeviceId();
   const headers = {

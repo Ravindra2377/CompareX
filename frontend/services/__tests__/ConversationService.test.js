@@ -20,7 +20,9 @@ describe("ConversationService", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    storage = {};
+    storage = {
+      "@comparez_device_id": "dev_test_1",
+    };
     AsyncStorage.getItem.mockImplementation(async (key) => storage[key] || null);
     AsyncStorage.setItem.mockImplementation(async (key, val) => {
       storage[key] = String(val);
@@ -112,12 +114,25 @@ describe("ConversationService", () => {
       expect(list[0].pinned).toBe(true);
     });
 
-    it("skips auto-saving when ai_memory_enabled is false", async () => {
+    it("skips auto-saving when ai_memory_enabled is false for guest device or authenticated user", async () => {
+      // Guest device case using DiscoverService's @comparez_discover_preferences_dev_<id> key
       secureStorage.getItem.mockResolvedValue(null);
-      storage["@comparez_discover_preferences_guest"] = JSON.stringify({ ai_memory_enabled: false });
+      storage["@comparez_device_id"] = "dev_test_1";
+      storage["@comparez_discover_preferences_dev_dev_test_1"] = JSON.stringify({ ai_memory_enabled: false });
 
-      await ConversationService.saveLocalConversation({ id: "local-99", title: "Private Chat" });
-      const list = await ConversationService.listConversations();
+      await ConversationService.saveLocalConversation({ id: "local-99", title: "Private Guest Chat" });
+      let list = await ConversationService.listConversations();
+      expect(list.length).toBe(0);
+
+      // Authenticated user case using DiscoverService's @comparez_discover_preferences_user_<uid> key
+      secureStorage.getItem.mockImplementation(async (key) => {
+        if (key === "userData") return JSON.stringify({ id: "user_123" });
+        return null;
+      });
+      storage["@comparez_discover_preferences_user_user_123"] = JSON.stringify({ ai_memory_enabled: false });
+
+      await ConversationService.saveLocalConversation({ id: "local-100", title: "Private User Chat" });
+      list = await ConversationService.listConversations();
       expect(list.length).toBe(0);
     });
   });
