@@ -313,13 +313,16 @@ const AIResearchScreen = ({ navigation, route }) => {
     abortControllerRef.current = controller;
     let isCancelled = false;
 
-    // Save query into recent searches
+    // Save query into recent searches when user settings permit
     if (promptText) {
       try {
-        const stored = await AsyncStorage.getItem("comparex_search_history");
-        const list = stored ? JSON.parse(stored) : [];
-        const updated = [promptText, ...list.filter((q) => q.toLowerCase() !== promptText.toLowerCase())].slice(0, 15);
-        await AsyncStorage.setItem("comparex_search_history", JSON.stringify(updated));
+        const canSave = await ConversationService.isAutoSaveEnabled();
+        if (canSave) {
+          const stored = await AsyncStorage.getItem("comparex_search_history");
+          const list = stored ? JSON.parse(stored) : [];
+          const updated = [promptText, ...list.filter((q) => q.toLowerCase() !== promptText.toLowerCase())].slice(0, 15);
+          await AsyncStorage.setItem("comparex_search_history", JSON.stringify(updated));
+        }
       } catch {}
     }
 

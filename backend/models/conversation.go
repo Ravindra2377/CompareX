@@ -12,6 +12,7 @@ type Conversation struct {
 	UserID    string    `gorm:"index;not null" json:"user_id"`
 	Title     string    `gorm:"size:255;not null" json:"title"`
 	Mode      string    `gorm:"size:32;default:'all'" json:"mode"` // 'all', 'research', 'compare', 'buying'
+	Pinned    bool      `gorm:"default:false" json:"pinned"`
 	Messages  []Message `gorm:"foreignKey:ConversationID;constraint:OnDelete:CASCADE" json:"messages,omitempty"`
 }
 

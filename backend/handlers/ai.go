@@ -1466,7 +1466,7 @@ func ListConversations(c echo.Context) error {
 	}
 
 	var conversations []models.Conversation
-	if err := database.GormDB.Where("user_id = ?", userID).Order("updated_at DESC").Limit(50).Find(&conversations).Error; err != nil {
+	if err := database.GormDB.Where("user_id = ?", userID).Order("pinned DESC, updated_at DESC").Limit(50).Find(&conversations).Error; err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to load conversations"})
 	}
 
@@ -1522,4 +1522,58 @@ func DeleteConversation(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// UpdateConversation renames or pins/unpins a conversation session.
+// PATCH /ai/conversations/:id
+func UpdateConversation(c echo.Context) error {
+	userID, ok := authenticatedUserID(c)
+	if !ok {
+		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Authentication required"})
+	}
+
+	idParam := c.Param("id")
+	id, err := strconv.ParseUint(idParam, 10, 32)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid conversation ID"})
+	}
+
+	var req struct {
+		Title  *string `json:"title"`
+		Pinned *bool   `json:"pinned"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid request payload"})
+	}
+
+	updates := map[string]interface{}{}
+	if req.Title != nil {
+		trimmed := strings.TrimSpace(*req.Title)
+		if trimmed == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Title cannot be empty"})
+		}
+		updates["title"] = truncateString(trimmed, 255)
+	}
+	if req.Pinned != nil {
+		updates["pinned"] = *req.Pinned
+	}
+
+	if len(updates) == 0 {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "No updates provided"})
+	}
+
+	if database.GormDB == nil {
+		return c.JSON(http.StatusOK, map[string]string{"status": "updated"})
+	}
+
+	var conv models.Conversation
+	if err := database.GormDB.Where("id = ? AND user_id = ?", id, userID).First(&conv).Error; err != nil {
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "Conversation not found"})
+	}
+
+	if err := database.GormDB.Model(&conv).Updates(updates).Error; err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to update conversation"})
+	}
+
+	return c.JSON(http.StatusOK, conv)
 }

@@ -361,7 +361,7 @@ const AICopilot = ({ activeRouteName }) => {
   return (
     <>
       {/* Floating Action Button */}
-      {!open && activeRouteName !== "Home" && (
+      {!open && activeRouteName !== "Home" && activeRouteName !== "Library" && (
         <Animated.View
           {...panResponder.panHandlers}
           style={[

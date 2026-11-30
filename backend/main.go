@@ -169,6 +169,7 @@ func main() {
 	e.POST("/ai/research/stream", handlers.AIResearchStream, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("64K"))
 	protected.GET("/ai/conversations", handlers.ListConversations)
 	protected.GET("/ai/conversations/:id", handlers.GetConversation)
+	protected.PATCH("/ai/conversations/:id", handlers.UpdateConversation)
 	protected.DELETE("/ai/conversations/:id", handlers.DeleteConversation)
 	protected.DELETE("/ai/conversations/:id/messages", handlers.TruncateConversationMessages)
 

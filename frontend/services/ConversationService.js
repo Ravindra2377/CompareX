@@ -19,7 +19,39 @@ async function getAccountStorageKey() {
   return `${BASE_CONVERSATIONS_KEY}_guest`;
 }
 
+async function isConversationAutoSaveEnabled() {
+  try {
+    let prefKey = "@comparez_discover_preferences_guest";
+    const rawUser = await secureStorage.getItem("userData");
+    if (rawUser) {
+      const user = JSON.parse(rawUser);
+      const uid = user?.id || user?.email || user?.userId;
+      if (uid) prefKey = `@comparez_discover_preferences_${uid}`;
+    }
+    const rawPrefs = await AsyncStorage.getItem(prefKey);
+    if (rawPrefs) {
+      const parsed = JSON.parse(rawPrefs);
+      if (parsed && parsed.ai_memory_enabled === false) {
+        return false;
+      }
+    }
+  } catch {}
+  return true;
+}
+
+function sortConversations(list) {
+  if (!Array.isArray(list)) return [];
+  return [...list].sort((a, b) => {
+    const pinDiff = (b?.pinned ? 1 : 0) - (a?.pinned ? 1 : 0);
+    if (pinDiff !== 0) return pinDiff;
+    const tA = new Date(a?.updated_at || a?.created_at || 0).getTime();
+    const tB = new Date(b?.updated_at || b?.created_at || 0).getTime();
+    return tB - tA;
+  });
+}
+
 const ConversationService = {
+  isAutoSaveEnabled: isConversationAutoSaveEnabled,
   /**
    * Fetches list of conversations (from PostgreSQL backend if authenticated, fallback to account-isolated local storage).
    */
@@ -39,9 +71,10 @@ const ConversationService = {
         if (resp.ok) {
           const data = await resp.json();
           if (Array.isArray(data)) {
+            const sorted = sortConversations(data);
             // Cache locally for offline availability under the active account's key
-            await AsyncStorage.setItem(storageKey, JSON.stringify(data));
-            return data;
+            await AsyncStorage.setItem(storageKey, JSON.stringify(sorted));
+            return sorted;
           }
         }
       }
@@ -51,7 +84,7 @@ const ConversationService = {
 
     try {
       const raw = await AsyncStorage.getItem(storageKey);
-      return raw ? JSON.parse(raw) : [];
+      return raw ? sortConversations(JSON.parse(raw)) : [];
     } catch {
       return [];
     }
@@ -139,11 +172,73 @@ const ConversationService = {
   },
 
   /**
-   * Saves or updates a local conversation session with full metadata (takeaways, followups).
+   * Updates conversation metadata (title, pinned) on backend and local storage.
+   */
+  async updateConversation(id, updates) {
+    if (!id || !updates) return false;
+    const isLocalOnly = String(id).startsWith("local-") || isNaN(Number(id));
+    const storageKey = await getAccountStorageKey();
+
+    try {
+      const token = await secureStorage.getItem("userToken");
+      if (token && !isLocalOnly) {
+        const resp = await fetch(`${API_URL}/ai/conversations/${id}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(updates),
+        });
+        if (!resp.ok && resp.status !== 404) {
+          return false;
+        }
+      }
+    } catch {
+      const token = await secureStorage.getItem("userToken");
+      if (token && !isLocalOnly) {
+        return false;
+      }
+    }
+
+    try {
+      const raw = await AsyncStorage.getItem(storageKey);
+      if (raw) {
+        const list = JSON.parse(raw);
+        const updated = list.map((c) => {
+          if (String(c.id) === String(id)) {
+            return { ...c, ...updates, updated_at: new Date().toISOString() };
+          }
+          return c;
+        });
+        await AsyncStorage.setItem(storageKey, JSON.stringify(sortConversations(updated)));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  async renameConversation(id, title) {
+    const trimmed = String(title || "").trim();
+    if (!trimmed) return false;
+    return this.updateConversation(id, { title: trimmed });
+  },
+
+  async togglePinConversation(id, pinned) {
+    return this.updateConversation(id, { pinned: Boolean(pinned) });
+  },
+
+  /**
+   * Saves or updates a local conversation session with full metadata (takeaways, followups),
+   * respecting the user's AI memory / auto-save setting.
    */
   async saveLocalConversation(conv) {
     if (!conv || !conv.id) return;
     try {
+      const allowed = await isConversationAutoSaveEnabled();
+      if (!allowed) return;
+
       const storageKey = await getAccountStorageKey();
       const raw = await AsyncStorage.getItem(storageKey);
       let list = raw ? JSON.parse(raw) : [];
@@ -151,9 +246,9 @@ const ConversationService = {
       if (idx >= 0) {
         list[idx] = { ...list[idx], ...conv, updated_at: new Date().toISOString() };
       } else {
-        list.unshift({ ...conv, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+        list.unshift({ pinned: false, ...conv, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
       }
-      await AsyncStorage.setItem(storageKey, JSON.stringify(list.slice(0, 50)));
+      await AsyncStorage.setItem(storageKey, JSON.stringify(sortConversations(list).slice(0, 50)));
     } catch {}
   },
 

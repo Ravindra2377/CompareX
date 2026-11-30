@@ -18,7 +18,7 @@ import { Ionicons } from "../components/Icon";
 import { useTheme } from "../context/ThemeContext";
 import { WishlistContext } from "../context/WishlistContext";
 import { FONTS, SPACING, RADIUS, SHADOWS } from "../config/theme";
-import BrandHeader from "../components/BrandHeader";
+import ScreenHeader from "../components/ScreenHeader";
 import * as Haptics from "expo-haptics";
 
 import ConversationService from "../services/ConversationService";
@@ -42,13 +42,19 @@ const LibraryScreen = ({ navigation }) => {
   const { themeColors, isDark } = useTheme();
   const { wishlist, toggleWishlist } = useContext(WishlistContext);
 
-  const [activeTab, setActiveTab] = useState("answers"); // "answers" | "products" | "articles" | "collections" | "history"
+  const [activeTab, setActiveTab] = useState("answers"); // "answers" | "products" | "articles" | "collections"
+  const [searchQuery, setSearchQuery] = useState("");
   const [conversations, setConversations] = useState([]);
   const [savedAnswers, setSavedAnswers] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
   const [savedProducts, setSavedProducts] = useState([]);
   const [savedArticles, setSavedArticles] = useState([]);
   const [collections, setCollections] = useState([]);
+
+  // Rename Conversation Modal state
+  const [isRenameModalVisible, setIsRenameModalVisible] = useState(false);
+  const [renameTargetConv, setRenameTargetConv] = useState(null);
+  const [renameTitleInput, setRenameTitleInput] = useState("");
 
   // Create Collection Modal state
   const [isCreateModalVisible, setIsCreateModalVisible] = useState(false);
@@ -119,6 +125,45 @@ const LibraryScreen = ({ navigation }) => {
     const updated = conversations.filter((item) => String(item.id) !== String(id));
     setConversations(updated);
     await ConversationService.deleteConversation(id);
+  };
+
+  const togglePinConversation = async (item) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const nextPinned = !item.pinned;
+    const updated = conversations
+      .map((c) => (String(c.id) === String(item.id) ? { ...c, pinned: nextPinned } : c))
+      .sort((a, b) => {
+        const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (pinDiff !== 0) return pinDiff;
+        return new Date(b.updated_at || b.created_at || 0).getTime() - new Date(a.updated_at || a.created_at || 0).getTime();
+      });
+    setConversations(updated);
+    await ConversationService.togglePinConversation(item.id, nextPinned);
+  };
+
+  const openRenameModal = (item) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setRenameTargetConv(item);
+    setRenameTitleInput(item.title || "");
+    setIsRenameModalVisible(true);
+  };
+
+  const submitRenameConversation = async () => {
+    const trimmed = renameTitleInput.trim();
+    if (!trimmed || !renameTargetConv) {
+      Alert.alert("Title Required", "Please enter a valid conversation title.");
+      return;
+    }
+    const targetId = renameTargetConv.id;
+    const updated = conversations.map((c) =>
+      String(c.id) === String(targetId) ? { ...c, title: trimmed } : c
+    );
+    setConversations(updated);
+    setIsRenameModalVisible(false);
+    setRenameTargetConv(null);
+    setRenameTitleInput("");
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    await ConversationService.renameConversation(targetId, trimmed);
   };
 
   const deleteAnswer = async (id) => {
@@ -436,12 +481,41 @@ const LibraryScreen = ({ navigation }) => {
   );
 
   const renderSavedItem = ({ item }) => {
+    if (item._sectionHeader) {
+      return (
+        <View style={styles.sectionHeaderRow}>
+          <Text style={[FONTS.monoBold, { fontSize: 11, color: themeColors.inkFaint, letterSpacing: 0.8 }]}>
+            {item._sectionHeader}
+          </Text>
+          {item._showClearHistory && searchHistory.length > 0 && (
+            <TouchableOpacity onPress={clearAllHistory}>
+              <Text style={[FONTS.uiBodyBold, { fontSize: 11, color: themeColors.tomato || "#EF4444" }]}>
+                Clear searches
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      );
+    }
+
+    if (item._isHistory) {
+      return renderHistoryItem({ item: item.query });
+    }
+
     const isConv = !!item.title;
     const title = item.title || item.query;
     const dateStr = item.updated_at || item.created_at || item.savedAt;
 
     return (
-      <View style={[styles.card, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: themeColors.card,
+            borderColor: item.pinned ? themeColors.primary : themeColors.line,
+          },
+        ]}
+      >
         <View style={styles.cardHeader}>
           <View style={[styles.cardTag, { backgroundColor: `${themeColors.primary}18` }]}>
             <Ionicons name={isConv ? "chatbubbles" : "sparkles"} size={11} color={themeColors.primary} />
@@ -449,8 +523,16 @@ const LibraryScreen = ({ navigation }) => {
               {isConv ? (item.mode || "RESEARCH").toUpperCase() : "SAVED NOTE"}
             </Text>
           </View>
+          {item.pinned && (
+            <View style={[styles.pinBadge, { backgroundColor: `${themeColors.primary}15`, marginLeft: 6 }]}>
+              <Ionicons name="pin" size={10} color={themeColors.primary} />
+              <Text style={[FONTS.monoBold, { fontSize: 9, color: themeColors.primary, marginLeft: 3 }]}>
+                PINNED
+              </Text>
+            </View>
+          )}
           {dateStr && (
-            <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkFaint, marginLeft: "auto" }]}>
+            <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkFaint, marginLeft: "auto", marginRight: 6 }]}>
               {new Date(dateStr).toLocaleDateString([], { month: "short", day: "numeric" })}
             </Text>
           )}
@@ -503,7 +585,29 @@ const LibraryScreen = ({ navigation }) => {
               {isConv ? "Resume Conversation →" : "Continue Research →"}
             </Text>
           </TouchableOpacity>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {isConv && (
+              <>
+                <TouchableOpacity
+                  style={styles.iconBtn}
+                  onPress={() => togglePinConversation(item)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons
+                    name={item.pinned ? "pin" : "pin-outline"}
+                    size={16}
+                    color={item.pinned ? themeColors.primary : themeColors.inkSoft}
+                  />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.iconBtn}
+                  onPress={() => openRenameModal(item)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="pencil-outline" size={16} color={themeColors.inkSoft} />
+                </TouchableOpacity>
+              </>
+            )}
             <TouchableOpacity
               style={styles.iconBtn}
               onPress={() =>
@@ -521,6 +625,7 @@ const LibraryScreen = ({ navigation }) => {
             <TouchableOpacity
               style={styles.iconBtn}
               onPress={() => handleShareAnswer(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Ionicons name="share-outline" size={16} color={themeColors.inkSoft} />
             </TouchableOpacity>
@@ -645,11 +750,131 @@ const LibraryScreen = ({ navigation }) => {
     </View>
   );
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const allProducts = [
+    ...savedProducts,
+    ...(wishlist || []).filter((w) => !savedProducts.some((p) => p.id === w.id)),
+  ];
+
+  const filteredProducts = normalizedQuery
+    ? allProducts.filter((p) =>
+        [p.name, p.title, p.brand].some((v) => String(v || "").toLowerCase().includes(normalizedQuery))
+      )
+    : allProducts;
+
+  const filteredArticles = normalizedQuery
+    ? savedArticles.filter((a) =>
+        [a.title, a.subtitle, a.tag].some((v) => String(v || "").toLowerCase().includes(normalizedQuery))
+      )
+    : savedArticles;
+
+  const filteredCollections = normalizedQuery
+    ? collections.filter(
+        (c) =>
+          [c.title, c.description, c.budget].some((v) => String(v || "").toLowerCase().includes(normalizedQuery)) ||
+          (c.items || []).some((it) => String(it.title || "").toLowerCase().includes(normalizedQuery))
+      )
+    : collections;
+
+  // Integrate relevant search history into Chats (deduplicated against existing conversations/notes)
+  const existingTitles = new Set(
+    [...conversations, ...savedAnswers]
+      .map((item) => String(item.title || item.query || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const uniqueHistoryItems = searchHistory
+    .filter((q) => q && !existingTitles.has(String(q).trim().toLowerCase()))
+    .map((q) => ({ id: `hist-${q}`, _isHistory: true, query: q }));
+
+  const filteredConvsAndNotes = [...conversations, ...savedAnswers].filter((item) => {
+    if (!normalizedQuery) return true;
+    return [item.title, item.query, item.summary, item.mode].some((v) =>
+      String(v || "").toLowerCase().includes(normalizedQuery)
+    );
+  });
+
+  const filteredHistoryItems = uniqueHistoryItems.filter((item) =>
+    !normalizedQuery ? true : item.query.toLowerCase().includes(normalizedQuery)
+  );
+
+  // Build sectioned Chats list: PINNED, TODAY, EARLIER, RECENT SEARCHES
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const todayMs = todayStart.getTime();
+
+  const pinnedChats = filteredConvsAndNotes.filter((c) => c.pinned);
+  const unpinnedChats = filteredConvsAndNotes.filter((c) => !c.pinned);
+  const todayChats = unpinnedChats.filter((c) => {
+    const t = new Date(c.updated_at || c.created_at || c.savedAt || 0).getTime();
+    return t >= todayMs;
+  });
+  const earlierChats = unpinnedChats.filter((c) => {
+    const t = new Date(c.updated_at || c.created_at || c.savedAt || 0).getTime();
+    return t < todayMs;
+  });
+
+  const chatFeedData = [];
+  if (pinnedChats.length > 0) {
+    chatFeedData.push({ id: "header-pinned", _sectionHeader: "PINNED" }, ...pinnedChats);
+  }
+  if (todayChats.length > 0) {
+    chatFeedData.push({ id: "header-today", _sectionHeader: "TODAY" }, ...todayChats);
+  }
+  if (earlierChats.length > 0) {
+    chatFeedData.push({ id: "header-earlier", _sectionHeader: "EARLIER" }, ...earlierChats);
+  }
+  if (filteredHistoryItems.length > 0) {
+    chatFeedData.push(
+      { id: "header-history", _sectionHeader: "RECENT SEARCHES", _showClearHistory: true },
+      ...filteredHistoryItems
+    );
+  }
+
+  const totalChatsCount = conversations.length + savedAnswers.length + uniqueHistoryItems.length;
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.paper }]}>
-      <BrandHeader editorial title="Library" />
+      <ScreenHeader
+        leftAlign
+        style={{ borderBottomWidth: 0 }}
+        centerComponent={
+          <Text
+            style={[
+              FONTS.editorialBold,
+              {
+                fontSize: 30,
+                color: themeColors.ink,
+                letterSpacing: -1,
+              },
+            ]}
+          >
+            Library
+          </Text>
+        }
+      />
 
-      {/* ── Tabs Segmented Bar ── */}
+      {/* ── Search Saved Content ── */}
+      <View style={styles.searchBarWrap}>
+        <View style={[styles.searchInputBox, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
+          <Ionicons name="search-outline" size={16} color={themeColors.inkFaint} />
+          <TextInput
+            style={[FONTS.uiBody, styles.searchInput, { color: themeColors.ink }]}
+            placeholder="Search chats, products, articles, collections..."
+            placeholderTextColor={themeColors.inkFaint}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            returnKeyType="search"
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery("")} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Ionicons name="close-circle" size={16} color={themeColors.inkFaint} />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* ── Tabs Segmented Bar (4 Simplified Sections) ── */}
       <View style={{ borderBottomWidth: 1, borderBottomColor: themeColors.line }}>
         <ScrollView
           horizontal
@@ -657,11 +882,10 @@ const LibraryScreen = ({ navigation }) => {
           contentContainerStyle={styles.tabsBarScroll}
         >
           {[
-            { id: "answers", label: `Chats (${conversations.length + savedAnswers.length})`, icon: "chatbubbles-outline" },
-            { id: "products", label: `Wishlist (${wishlist.length})`, icon: "heart-outline" },
+            { id: "answers", label: `Chats (${totalChatsCount})`, icon: "chatbubbles-outline" },
+            { id: "products", label: `Products (${allProducts.length})`, icon: "bookmark-outline" },
             { id: "articles", label: `Articles (${savedArticles.length})`, icon: "newspaper-outline" },
             { id: "collections", label: `Collections (${collections.length})`, icon: "folder-open-outline" },
-            { id: "history", label: `History (${searchHistory.length})`, icon: "time-outline" },
           ].map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -702,7 +926,7 @@ const LibraryScreen = ({ navigation }) => {
       {/* ── Content List ── */}
       {activeTab === "answers" && (
         <FlatList
-          data={[...conversations, ...savedAnswers]}
+          data={chatFeedData}
           keyExtractor={(item, index) => (item.id ? String(item.id) : String(index))}
           renderItem={renderSavedItem}
           contentContainerStyle={styles.listContent}
@@ -710,20 +934,22 @@ const LibraryScreen = ({ navigation }) => {
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <View style={[styles.emptyIconCircle, { backgroundColor: `${themeColors.primary}15` }]}>
-                <Ionicons name="chatbubbles-outline" size={30} color={themeColors.primary} />
+                <Ionicons name={normalizedQuery ? "search-outline" : "chatbubbles-outline"} size={30} color={themeColors.primary} />
               </View>
               <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 12 }]}>
-                No conversations or notes yet
+                {normalizedQuery ? "No matching chats" : "No conversations or notes yet"}
               </Text>
               <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
-                Ask CompareZ AI anything. Your multi-turn conversations and bookmarked notes will be saved here.
+                {normalizedQuery
+                  ? `No saved chats or searches matched "${searchQuery}".`
+                  : "Ask CompareZ AI anything. Your conversations and search history will appear here."}
               </Text>
               <TouchableOpacity
                 style={[styles.primaryActionBtn, { backgroundColor: themeColors.primary }]}
-                onPress={() => navigation.navigate("AIResearch")}
+                onPress={() => (normalizedQuery ? setSearchQuery("") : navigation.navigate("AIResearch"))}
               >
                 <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
-                  Start AI Research
+                  {normalizedQuery ? "Clear Search" : "Start AI Research"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -733,7 +959,7 @@ const LibraryScreen = ({ navigation }) => {
 
       {activeTab === "products" && (
         <FlatList
-          data={[...savedProducts, ...(wishlist || []).filter((w) => !savedProducts.some((p) => p.id === w.id))]}
+          data={filteredProducts}
           keyExtractor={(item, index) => item.id || String(index)}
           renderItem={renderWishlistProduct}
           contentContainerStyle={styles.listContent}
@@ -744,17 +970,19 @@ const LibraryScreen = ({ navigation }) => {
                 <Ionicons name="bookmark-outline" size={30} color={themeColors.primary} />
               </View>
               <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 12 }]}>
-                No saved products yet
+                {normalizedQuery ? "No matching products" : "No saved products yet"}
               </Text>
               <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
-                Bookmark products from Shopping or AI Research to review verified specifications and comparisons anytime.
+                {normalizedQuery
+                  ? `No saved products matched "${searchQuery}".`
+                  : "Bookmark products from Shopping or AI Research to review verified specifications and comparisons anytime."}
               </Text>
               <TouchableOpacity
                 style={[styles.primaryActionBtn, { backgroundColor: themeColors.primary }]}
-                onPress={() => navigation.navigate("Shopping")}
+                onPress={() => (normalizedQuery ? setSearchQuery("") : navigation.navigate("Shopping"))}
               >
                 <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
-                  Browse Products
+                  {normalizedQuery ? "Clear Search" : "Browse Products"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -764,7 +992,7 @@ const LibraryScreen = ({ navigation }) => {
 
       {activeTab === "articles" && (
         <FlatList
-          data={savedArticles}
+          data={filteredArticles}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <View style={[styles.card, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
@@ -822,17 +1050,19 @@ const LibraryScreen = ({ navigation }) => {
                 <Ionicons name="newspaper-outline" size={30} color="#8B5CF6" />
               </View>
               <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 12 }]}>
-                No saved articles
+                {normalizedQuery ? "No matching articles" : "No saved articles"}
               </Text>
               <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
-                Bookmark guides and consumer intelligence articles from Discover to read them anytime.
+                {normalizedQuery
+                  ? `No saved articles matched "${searchQuery}".`
+                  : "Bookmark guides and consumer intelligence articles from Discover to read them anytime."}
               </Text>
               <TouchableOpacity
                 style={[styles.primaryActionBtn, { backgroundColor: "#8B5CF6" }]}
-                onPress={() => navigation.navigate("Discover")}
+                onPress={() => (normalizedQuery ? setSearchQuery("") : navigation.navigate("Discover"))}
               >
                 <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
-                  Open Discover
+                  {normalizedQuery ? "Clear Search" : "Open Discover"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -842,7 +1072,7 @@ const LibraryScreen = ({ navigation }) => {
 
       {activeTab === "collections" && (
         <FlatList
-          data={collections}
+          data={filteredCollections}
           keyExtractor={(item) => item.id}
           renderItem={renderCollectionCard}
           contentContainerStyle={styles.listContent}
@@ -897,43 +1127,6 @@ const LibraryScreen = ({ navigation }) => {
                   </Text>
                 </TouchableOpacity>
               </View>
-            </View>
-          }
-        />
-      )}
-
-      {activeTab === "history" && (
-        <FlatList
-          data={searchHistory}
-          keyExtractor={(item, idx) => `${item}-${idx}`}
-          renderItem={renderHistoryItem}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          ListHeaderComponent={
-            searchHistory.length > 0 ? (
-              <View style={styles.historyHeader}>
-                <Text style={[FONTS.monoBold, { fontSize: 11, color: themeColors.inkFaint }]}>
-                  RECENT QUERIES
-                </Text>
-                <TouchableOpacity onPress={clearAllHistory}>
-                  <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.tomato || "#EF4444" }]}>
-                    Clear all
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : null
-          }
-          ListEmptyComponent={
-            <View style={styles.emptyWrap}>
-              <View style={[styles.emptyIconCircle, { backgroundColor: `${themeColors.primary}15` }]}>
-                <Ionicons name="time-outline" size={30} color={themeColors.primary} />
-              </View>
-              <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 12 }]}>
-                No search history
-              </Text>
-              <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
-                Your recent searches and price comparisons will appear here.
-              </Text>
             </View>
           }
         />
@@ -1238,6 +1431,58 @@ const LibraryScreen = ({ navigation }) => {
           </View>
         </View>
       </Modal>
+
+      {/* ── 4. Rename Conversation Modal ── */}
+      <Modal
+        visible={isRenameModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsRenameModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink }]}>
+                Rename Conversation
+              </Text>
+              <TouchableOpacity onPress={() => setIsRenameModalVisible(false)}>
+                <Ionicons name="close" size={20} color={themeColors.inkFaint} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, marginTop: 14, letterSpacing: 0.5 }]}>
+              CONVERSATION TITLE
+            </Text>
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: themeColors.paper, borderColor: themeColors.line, color: themeColors.ink }]}
+              placeholder="Enter conversation title"
+              placeholderTextColor={themeColors.inkFaint}
+              value={renameTitleInput}
+              onChangeText={setRenameTitleInput}
+              autoFocus
+            />
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, { borderColor: themeColors.line }]}
+                onPress={() => setIsRenameModalVisible(false)}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: themeColors.inkSoft }]}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalSaveBtn, { backgroundColor: themeColors.primary }]}
+                onPress={submitRenameConversation}
+              >
+                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
+                  Save
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -1245,6 +1490,40 @@ const LibraryScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  searchBarWrap: {
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+  },
+  searchInputBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    marginLeft: 8,
+    marginRight: 6,
+    paddingVertical: 0,
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 6,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  pinBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
   },
   tabsBar: {
     flexDirection: "row",

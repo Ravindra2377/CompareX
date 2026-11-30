@@ -96,4 +96,29 @@ describe("ConversationService", () => {
       expect(found.title).toBe("Protein powder review");
     });
   });
+
+  describe("renameConversation, togglePinConversation & auto-save", () => {
+    it("renames and pins conversations in local storage and sorts pinned first", async () => {
+      secureStorage.getItem.mockResolvedValue(null);
+      await ConversationService.saveLocalConversation({ id: "local-1", title: "First Chat" });
+      await ConversationService.saveLocalConversation({ id: "local-2", title: "Second Chat" });
+
+      await ConversationService.renameConversation("local-1", "Renamed First Chat");
+      await ConversationService.togglePinConversation("local-1", true);
+
+      const list = await ConversationService.listConversations();
+      expect(list[0].id).toBe("local-1");
+      expect(list[0].title).toBe("Renamed First Chat");
+      expect(list[0].pinned).toBe(true);
+    });
+
+    it("skips auto-saving when ai_memory_enabled is false", async () => {
+      secureStorage.getItem.mockResolvedValue(null);
+      storage["@comparez_discover_preferences_guest"] = JSON.stringify({ ai_memory_enabled: false });
+
+      await ConversationService.saveLocalConversation({ id: "local-99", title: "Private Chat" });
+      const list = await ConversationService.listConversations();
+      expect(list.length).toBe(0);
+    });
+  });
 });
