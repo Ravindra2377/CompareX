@@ -4,9 +4,29 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"comparez/database"
 	"comparez/models"
+)
+
+type cachedDynamicProduct struct {
+	record    models.ProductIntelligenceRecord
+	expiresAt time.Time
+}
+
+var (
+	dynamicCatalogMu    sync.RWMutex
+	dynamicProductCache = make(map[string]cachedDynamicProduct)
+	dynamicProductTTL   = 6 * time.Hour
+
+	chipSpecRe    = regexp.MustCompile(`(?i)\b(A\d{2}\s*(?:Pro|Bionic)?|M[1-6]\s*(?:Pro|Max|Ultra)?|Snapdragon\s+[0-9A-Za-z\s\+]+?(?:Elite|Gen\s*\d)|Dimensity\s+\d{4}[A-Za-z]*|Tensor\s+G\d|Core\s+Ultra\s+\d)\b`)
+	displaySpecRe = regexp.MustCompile(`(?i)\b(\d\.\d[\-\s]?inch(?:es)?(?:\s+(?:Super\s+Retina\s+XDR|Dynamic\s+AMOLED|LTPO|OLED|Liquid\s+Retina|ProMotion))?)\b`)
+	refreshSpecRe = regexp.MustCompile(`(?i)\b(120\s*Hz|60\s*Hz|144\s*Hz|ProMotion)\b`)
+	cameraSpecRe  = regexp.MustCompile(`(?i)\b(\d{2,3}\s*MP(?:\s+[A-Za-z0-9\-\s]{2,25})?)\b`)
+	wifiSpecRe    = regexp.MustCompile(`(?i)\b(Wi-Fi\s*[67](?:E)?)\b`)
+	batterySpecRe = regexp.MustCompile(`(?i)\b(\d{4,5}\s*mAh|up\s+to\s+\d{1,2}\s+hours)\b`)
 )
 
 // ResolutionResult holds verified product models and formatted comparison metadata.
@@ -169,6 +189,15 @@ func ResolveProducts(uq UnderstoodQuery) ResolutionResult {
 		}
 	}
 
+	now := time.Now()
+	dynamicCatalogMu.RLock()
+	for id, entry := range dynamicProductCache {
+		if now.Before(entry.expiresAt) {
+			catalogMap[id] = entry.record
+		}
+	}
+	dynamicCatalogMu.RUnlock()
+
 	catalog := make([]models.ProductIntelligenceRecord, 0, len(catalogMap))
 	for _, p := range catalogMap {
 		catalog = append(catalog, p)
@@ -254,6 +283,181 @@ func ResolveProducts(uq UnderstoodQuery) ResolutionResult {
 	return res
 }
 
+// EnrichProductsFromSearchEvidence synthesizes and caches evidence-backed product records
+// from retrieved web sources for any target entities that are not in the static catalog,
+// provided the sources contain explicit release or announcement evidence.
+func EnrichProductsFromSearchEvidence(uq UnderstoodQuery, res ResolutionResult, sr SearchResult) ResolutionResult {
+	if !uq.IsCommercial || len(sr.Sources) == 0 {
+		return res
+	}
+
+	targets := uq.ComparisonTargets
+	if len(targets) == 0 && strings.TrimSpace(uq.NormalizedQuery) != "" {
+		targets = []string{uq.NormalizedQuery}
+	}
+	if len(targets) == 0 {
+		return res
+	}
+
+	updated := false
+	for i, rawTarget := range targets {
+		target := strings.TrimSpace(rawTarget)
+		if i == 1 && len(targets) >= 2 {
+			target = expandShorthandTarget(targets[0], target)
+		}
+		if findBestCatalogMatch(target, res.Products, uq.BudgetMax) != nil {
+			continue
+		}
+
+		_, state := classifyEntityFromSources(target, sr.Sources, false)
+		if state != ReleaseStateReleased && state != ReleaseStateAnnounced {
+			continue
+		}
+
+		rec, ok := synthesizeRecordFromSources(target, uq.Category, state, sr.Sources)
+		if !ok {
+			continue
+		}
+
+		dynamicCatalogMu.Lock()
+		dynamicProductCache[rec.ID] = cachedDynamicProduct{
+			record:    rec,
+			expiresAt: time.Now().Add(dynamicProductTTL),
+		}
+		dynamicCatalogMu.Unlock()
+
+		res.Products = append(res.Products, rec)
+		updated = true
+	}
+
+	if updated && len(res.Products) > 0 {
+		if res.ProductDataStatus == "none" {
+			res.ProductDataStatus = "cached"
+		}
+		res.SpecsComparison = buildSpecsComparisonTable(res.Products)
+	}
+	return res
+}
+
+func synthesizeRecordFromSources(target, category string, state ProductReleaseState, sources []models.Source) (models.ProductIntelligenceRecord, bool) {
+	targetLower := strings.ToLower(strings.TrimSpace(target))
+	modelTokens := extractModelTokens(targetLower)
+	wordTokens := strings.Fields(targetLower)
+
+	var matchedSources []models.Source
+	var combinedBuilder strings.Builder
+	for _, src := range sources {
+		textLower := strings.ToLower(src.Title + " " + src.Snippet + " " + src.URL)
+		if sourceMentionsEntity(textLower, targetLower, modelTokens, wordTokens) {
+			matchedSources = append(matchedSources, src)
+			combinedBuilder.WriteString(src.Title)
+			combinedBuilder.WriteString(". ")
+			combinedBuilder.WriteString(src.Snippet)
+			combinedBuilder.WriteString(" ")
+		}
+	}
+	if len(matchedSources) == 0 {
+		return models.ProductIntelligenceRecord{}, false
+	}
+
+	combined := combinedBuilder.String()
+	primarySrc := matchedSources[0]
+
+	var specs []models.SpecificationItem
+	specs = append(specs, models.SpecificationItem{
+		Feature:     "Release Status",
+		Value:       string(state),
+		Category:    "General",
+		EvidenceURL: primarySrc.URL,
+		SourceTitle: primarySrc.Title,
+	})
+
+	if m := chipSpecRe.FindString(combined); m != "" {
+		specs = append(specs, models.SpecificationItem{
+			Feature:     "Processor",
+			Value:       strings.TrimSpace(m),
+			Category:    "Performance",
+			EvidenceURL: primarySrc.URL,
+			SourceTitle: primarySrc.Title,
+		})
+	}
+	if m := displaySpecRe.FindString(combined); m != "" {
+		specs = append(specs, models.SpecificationItem{
+			Feature:     "Display",
+			Value:       strings.TrimSpace(m),
+			Category:    "Display",
+			EvidenceURL: primarySrc.URL,
+			SourceTitle: primarySrc.Title,
+		})
+	}
+	if m := refreshSpecRe.FindString(combined); m != "" {
+		specs = append(specs, models.SpecificationItem{
+			Feature:     "Refresh Rate",
+			Value:       strings.TrimSpace(m),
+			Category:    "Display",
+			EvidenceURL: primarySrc.URL,
+			SourceTitle: primarySrc.Title,
+		})
+	}
+	if m := cameraSpecRe.FindString(combined); m != "" {
+		specs = append(specs, models.SpecificationItem{
+			Feature:     "Camera System",
+			Value:       strings.TrimSpace(m),
+			Category:    "Camera",
+			EvidenceURL: primarySrc.URL,
+			SourceTitle: primarySrc.Title,
+		})
+	}
+	if m := wifiSpecRe.FindString(combined); m != "" {
+		specs = append(specs, models.SpecificationItem{
+			Feature:     "Connectivity",
+			Value:       strings.TrimSpace(m),
+			Category:    "Connectivity",
+			EvidenceURL: primarySrc.URL,
+			SourceTitle: primarySrc.Title,
+		})
+	}
+	if m := batterySpecRe.FindString(combined); m != "" {
+		specs = append(specs, models.SpecificationItem{
+			Feature:     "Battery Life",
+			Value:       strings.TrimSpace(m),
+			Category:    "Battery",
+			EvidenceURL: primarySrc.URL,
+			SourceTitle: primarySrc.Title,
+		})
+	}
+
+	var refs []models.SourceReference
+	for _, s := range matchedSources {
+		refs = append(refs, models.SourceReference{
+			Title:            s.Title,
+			URL:              s.URL,
+			Domain:           s.Domain,
+			VerificationType: "Live Web Evidence",
+			VerifiedAt:       time.Now().UTC().Format("2006-01-02"),
+		})
+	}
+
+	slug := regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(targetLower, "-")
+	slug = strings.Trim(slug, "-")
+	cat := category
+	if cat == "" {
+		cat = "Consumer Electronics"
+	}
+
+	return models.ProductIntelligenceRecord{
+		ID:                 "dyn-" + slug,
+		Name:               NormalizeConsumerQuery(target),
+		Category:           cat,
+		PriceLabel:         "Check Verified Retailers",
+		VerificationStatus: "Web Evidence Verified (" + string(state) + ")",
+		Overview:           primarySrc.Snippet,
+		Specifications:     specs,
+		SourceLinks:        refs,
+		VerifiedAt:         time.Now().UTC().Format("2006-01-02"),
+	}, true
+}
+
 func buildSpecsComparisonTable(products []models.ProductIntelligenceRecord) string {
 	if len(products) == 0 {
 		return ""
@@ -292,6 +496,21 @@ func buildSpecsComparisonTable(products []models.ProductIntelligenceRecord) stri
 					seen[s.Feature] = true
 					featureKeys = append(featureKeys, s.Feature)
 				}
+			}
+		}
+	}
+
+	// Include any additional verified specification features present on the products (e.g. Release Status, Connectivity)
+	existingKeys := make(map[string]bool, len(featureKeys))
+	for _, fk := range featureKeys {
+		existingKeys[strings.ToLower(fk)] = true
+	}
+	for _, p := range products {
+		for _, s := range p.Specifications {
+			kLower := strings.ToLower(s.Feature)
+			if !existingKeys[kLower] {
+				existingKeys[kLower] = true
+				featureKeys = append(featureKeys, s.Feature)
 			}
 		}
 	}

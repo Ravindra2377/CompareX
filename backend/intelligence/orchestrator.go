@@ -64,6 +64,9 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 		req.OnSources(searchRes.Sources)
 	}
 
+	// 3.5 Dynamic Evidence-Backed Product Synthesis & Caching for uncatalogued models
+	res = EnrichProductsFromSearchEvidence(uq, res, searchRes)
+
 	// Privacy-conscious routine logging (avoid logging full query text in routine logs)
 	log.Printf("[AI Orchestrator] query_len=%d intent=%s products_resolved=%d search_status=%s",
 		len(uq.OriginalQuery), uq.Intent, len(res.Products), searchRes.Status)

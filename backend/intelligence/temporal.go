@@ -125,13 +125,17 @@ func classifyEntityFromSources(target string, sources []models.Source, inCatalog
 	if mentions == 0 {
 		return 0, ReleaseStateUnknown
 	}
-	if rumourHits > 0 && releasedHits == 0 && announcedHits == 0 {
-		return mentions, ReleaseStateRumoured
+	if releasedHits > 0 && releasedHits >= rumourHits {
+		return mentions, ReleaseStateReleased
 	}
 	if announcedHits > 0 && releasedHits == 0 {
 		return mentions, ReleaseStateAnnounced
 	}
-	return mentions, ReleaseStateReleased
+	if rumourHits > 0 {
+		return mentions, ReleaseStateRumoured
+	}
+	// A bare mention without explicit release, announcement, or rumour evidence is NOT proof of release.
+	return mentions, ReleaseStateUnknown
 }
 
 func sourceMentionsEntity(textLower, targetLower string, modelTokens, wordTokens []string) bool {

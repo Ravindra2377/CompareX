@@ -48,12 +48,29 @@ func isAuthoritativeDomain(domain string) bool {
 	return false
 }
 
+func expandShorthandTarget(primary, secondary string) string {
+	sec := strings.TrimSpace(secondary)
+	primFields := strings.Fields(strings.TrimSpace(primary))
+	secFields := strings.Fields(sec)
+	if len(primFields) == 0 || len(secFields) == 0 {
+		return sec
+	}
+	// If primary starts with a product/brand word (e.g. "MacBook M3", "iPhone 15") and secondary
+	// starts with a bare number or chip/model code (e.g. "M4", "18 Pro"), prepend primary's lead token.
+	firstPrim := primFields[0]
+	firstSecLower := strings.ToLower(secFields[0])
+	if !strings.EqualFold(firstPrim, secFields[0]) && (firstSecLower[0] >= '0' && firstSecLower[0] <= '9' || len(firstSecLower) <= 3) {
+		return firstPrim + " " + sec
+	}
+	return sec
+}
+
 // BuildTargetedSearchQueries constructs independent per-entity specification and release-date
 // search queries for product comparisons, or targeted queries for single-entity research.
 func BuildTargetedSearchQueries(uq UnderstoodQuery) []string {
 	if uq.IsComparison && uq.IsCommercial && len(uq.ComparisonTargets) >= 2 {
 		t1 := strings.TrimSpace(uq.ComparisonTargets[0])
-		t2 := strings.TrimSpace(uq.ComparisonTargets[1])
+		t2 := expandShorthandTarget(t1, uq.ComparisonTargets[1])
 		return []string{
 			t1 + " official technical specifications",
 			t2 + " official technical specifications",

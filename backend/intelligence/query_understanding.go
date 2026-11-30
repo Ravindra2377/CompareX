@@ -22,6 +22,7 @@ const (
 // UnderstoodQuery contains structured semantic intelligence parsed from the user prompt.
 type UnderstoodQuery struct {
 	OriginalQuery     string
+	NormalizedQuery   string
 	Intent            QueryIntentType
 	ComparisonTargets []string // Exactly extracted entity names (e.g. ["Apple iPhone 16", "Samsung Galaxy S25"])
 	Category          string
@@ -34,6 +35,34 @@ type UnderstoodQuery struct {
 }
 
 var (
+	// Query normalisation patterns for fused user typing (e.g. "iphone 15vs iphone 18pro", "15vs18pro", "s24ultra", "macbook m3vs m4")
+	fusedBrandModelRe = regexp.MustCompile(`(?i)\b(iphone|ipad|airpods|macbook|apple\s*watch|galaxy|pixel|oneplus|redmi|realme|xiaomi|thinkpad|zenbook|xps|surface|wh-?1000|wf-?1000|qc)(\d+[a-z]*|m\d+|s\d+|xm\d+)\b`)
+	fusedVsLeftRe     = regexp.MustCompile(`(?i)\b(\d+[a-z]*|[a-z]+\d+[a-z]*|pro|max|ultra|plus|air|mini)vs\.?(\s+|\b|[a-z0-9])`)
+	fusedVsRightRe    = regexp.MustCompile(`(?i)(\s+|\b)vs\.?(\d+[a-z]*|(?:iphone|ipad|macbook|galaxy|pixel|oneplus|redmi|realme|xiaomi|sony|bose|s\d+|m\d+|xm\d+)[a-z0-9]*)\b`)
+	fusedProMaxRe     = regexp.MustCompile(`(?i)\b(\d+)\s*pro\s*max\b`)
+	fusedTierSuffixRe = regexp.MustCompile(`(?i)\b([a-z]{0,3}\d+)(pro|max|ultra|plus|mini|air|fe|lite)\b`)
+	fusedProThenMaxRe = regexp.MustCompile(`(?i)\b(pro)(max)\b`)
+
+	canonicalTokenMap = map[string]string{
+		"iphone":   "iPhone",
+		"ipad":     "iPad",
+		"airpods":  "AirPods",
+		"macbook":  "MacBook",
+		"oneplus":  "OnePlus",
+		"thinkpad": "ThinkPad",
+		"zenbook":  "ZenBook",
+		"galaxy":   "Galaxy",
+		"pixel":    "Pixel",
+		"pro":      "Pro",
+		"max":      "Max",
+		"ultra":    "Ultra",
+		"plus":     "Plus",
+		"mini":     "Mini",
+	}
+	alphaNumTokenRe = regexp.MustCompile(`(?i)^([a-z]{1,2})(\d+)$`)
+
+	techSignals   = regexp.MustCompile(`(?i)\b(python|golang|java|javascript|typescript|react|vue|angular|node|c\+\+|rust|swift|kotlin|sql|nosql|mongodb|postgres|docker|kubernetes|linux|git|rest|graphql|html|css|inheritance|compiler|algorithm)\b`)
+	healthSignals = regexp.MustCompile(`(?i)\b(is\s+\w+\s+(healthy|good\s+for|bad\s+for|safe)|health\s+benefits|side\s+effects|calories|protein\s+in|vitamins?\s+in|cure|symptoms?)\b`)
 	compareRegexes = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)(?:between|between\s+the)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:and|&)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
 		regexp.MustCompile(`(?i)(?:compare|comparing)\s+([a-zA-Z0-9\s\+\-\.]+?)\s+(?:with|to|vs\.?|versus|and|&)\s+([a-zA-Z0-9\s\+\-\.\?]+)`),
@@ -51,7 +80,7 @@ var (
 	discoverySignals  = regexp.MustCompile(`(?i)\b(best|top|recommend|suggest|guide|looking\s+for|find\s+me|which\s+(?:brand|model)|review|choose|rated|finding|ultrabook|budget)\b`)
 	visionSignals     = regexp.MustCompile(`(?i)\b(barcode|photo|image|screenshot|scan|camera|photograph)\b`)
 
-	commercialSignals = regexp.MustCompile(`(?i)\b(iphone|apple\s+watch|airpods|ipad|samsung|galaxy|pixel|apple|sony|bose|sennheiser|dell|hp|lenovo|macbook|asus|acer|oneplus|realme|redmi|xiaomi|laptop|smartphone|phone|headphones|earbuds|watch|smartwatch|tv|television|price|buy|cost|cheap|discount|offer|deal|under|rs|inr|₹|mrp|msrp|best|flagship)\b`)
+	commercialSignals = regexp.MustCompile(`(?i)\b(iphone|apple\s+watch|airpods|ipad|samsung|galaxy|pixel|apple|sony|bose|sennheiser|dell|hp|lenovo|macbook|asus|acer|oneplus|realme|redmi|xiaomi|nandini|amul|fortune|saffola|aashirvaad|milk|curd|paneer|ghee|butter|cheese|bread|eggs|oil|atta|rice|dal|sugar|tea|coffee|laptop|smartphone|phone|headphones|earbuds|watch|smartwatch|tv|television|fridge|refrigerator|washing\s+machine|ac|air\s+conditioner|price|prices|buy|cost|cheap|cheapest|discount|discounts|offer|offers|deal|deals|under|rs|inr|₹|mrp|msrp|best|flagship|s\d{2}\b|m[1-5]\b|xm[3-6]\b)\b`)
 
 	budgetPatternUnder = regexp.MustCompile(`(?i)(?:under|below|less\s+than|budget(?:\s+of)?)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?`)
 	budgetPatternRange = regexp.MustCompile(`(?i)(?:between|from)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?\s*(?:to|and|–|-)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?`)
@@ -129,16 +158,65 @@ func normalizeCurrencyAmount(valStr, unitStr string) float64 {
 	}
 }
 
+// NormalizeConsumerQuery expands fused comparison operators, brand names, model numbers,
+// and tier suffixes (e.g. "iphone 15vs iphone 18pro" -> "iPhone 15 vs iPhone 18 Pro",
+// "15vs18pro" -> "15 vs 18 Pro", "s24ultra" -> "S24 Ultra", "macbook m3vs m4" -> "MacBook M3 vs M4").
+func NormalizeConsumerQuery(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+
+	// 1. Separate fused "vs" attached to model tokens or numbers (apply twice for "15vs18pro")
+	for pass := 0; pass < 2; pass++ {
+		s = fusedVsLeftRe.ReplaceAllString(s, "$1 vs $2")
+		s = fusedVsRightRe.ReplaceAllString(s, "$1 vs $2")
+	}
+
+	// 2. Separate fused brand + model token (e.g. "iphone15" -> "iphone 15", "iphone18promax" -> "iphone 18promax")
+	s = fusedBrandModelRe.ReplaceAllString(s, "$1 $2")
+
+	// 3. Separate fused "<number>promax" -> "<number> Pro Max"
+	s = fusedProMaxRe.ReplaceAllString(s, "$1 Pro Max")
+
+	// 4. Separate fused model number/token + tier suffix (e.g. "18pro" -> "18 pro", "s24ultra" -> "s24 ultra")
+	s = fusedTierSuffixRe.ReplaceAllString(s, "$1 $2")
+	s = fusedProThenMaxRe.ReplaceAllString(s, "$1 $2")
+
+	// 5. Collapse whitespace and canonicalize common product/tier casing when tokens were normalized
+	fields := strings.Fields(s)
+	for i, f := range fields {
+		clean := strings.ToLower(strings.Trim(f, `.,?!:;'"`))
+		if clean == "vs" || clean == "vs." {
+			fields[i] = "vs"
+			continue
+		}
+		if canon, ok := canonicalTokenMap[clean]; ok {
+			// Preserve any trailing punctuation
+			suffix := f[len(strings.TrimRight(f, `.,?!:;'"`)):]
+			// Keep lowercase if original query was a pure lowercase non-product phrase, except known product brands/tiers
+			fields[i] = canon + suffix
+			continue
+		}
+		if alphaNumTokenRe.MatchString(clean) {
+			fields[i] = strings.ToUpper(f)
+		}
+	}
+	return strings.Join(fields, " ")
+}
+
 // AnalyzeQuery parses natural language consumer prompts into precise operational intents, target entities, and budget constraints.
 func AnalyzeQuery(query, mode string) UnderstoodQuery {
 	raw := strings.TrimSpace(query)
-	lower := strings.ToLower(raw)
+	normalized := NormalizeConsumerQuery(raw)
+	lower := strings.ToLower(normalized)
 	lowerMode := strings.ToLower(strings.TrimSpace(mode))
 
 	uq := UnderstoodQuery{
-		OriginalQuery: raw,
-		Intent:        IntentGeneralKnowledge,
-		IsCommercial:  false,
+		OriginalQuery:   raw,
+		NormalizedQuery: normalized,
+		Intent:          IntentGeneralKnowledge,
+		IsCommercial:    false,
 	}
 
 	// 1. Calculations (EMI, GST, percentages, math)
@@ -155,12 +233,13 @@ func AnalyzeQuery(query, mode string) UnderstoodQuery {
 		}
 	}
 
-	// 3. Commercial Check
-	if conceptualSignals.MatchString(lower) {
+	// 3. Commercial Check (with explicit exclusions for programming/software and health/diet queries)
+	isTechConcept := techSignals.MatchString(lower) && !regexp.MustCompile(`(?i)\b(iphone|macbook|galaxy|pixel|laptop|phone|earbuds|headphones)\b`).MatchString(lower)
+	isHealthQuery := healthSignals.MatchString(lower)
+
+	if conceptualSignals.MatchString(lower) || isTechConcept || isHealthQuery {
 		uq.IsCommercial = false
-	} else if commercialSignals.MatchString(lower) || lowerMode == "shopping" || lowerMode == "buying" {
-		uq.IsCommercial = true
-	} else if lowerMode == "compare" && (uq.Category != "" || commercialSignals.MatchString(lower)) {
+	} else if commercialSignals.MatchString(lower) || lowerMode == "shopping" || lowerMode == "buying" || lowerMode == "compare" {
 		uq.IsCommercial = true
 	}
 
@@ -208,7 +287,9 @@ func AnalyzeQuery(query, mode string) UnderstoodQuery {
 
 	// 5. Comparison extraction (universal & model-agnostic, zero hardcoded phones)
 	if (comparisonSignals.MatchString(lower) || lowerMode == "compare") && !hasRange {
-		uq.IsComparison = true
+		if comparisonSignals.MatchString(lower) {
+			uq.IsComparison = true
+		}
 		if uq.IsCommercial {
 			uq.Intent = IntentProductComparison
 		} else {
@@ -216,11 +297,12 @@ func AnalyzeQuery(query, mode string) UnderstoodQuery {
 		}
 
 		for _, cr := range compareRegexes {
-			if m := cr.FindStringSubmatch(raw); len(m) >= 3 {
+			if m := cr.FindStringSubmatch(normalized); len(m) >= 3 {
 				targetA := cleanEntityName(m[1])
 				targetB := cleanEntityName(m[2])
 				if targetA != "" && targetB != "" && !strings.EqualFold(targetA, targetB) {
 					uq.ComparisonTargets = []string{targetA, targetB}
+					uq.IsComparison = true
 					break
 				}
 			}
@@ -228,29 +310,30 @@ func AnalyzeQuery(query, mode string) UnderstoodQuery {
 	}
 
 	// 6. Live News / Temporal
-	if newsSignals.MatchString(lower) && !uq.IsComparison && uq.BudgetMax == 0 && uq.BudgetMin == 0 {
+	if (newsSignals.MatchString(lower) && !uq.IsComparison && uq.BudgetMax == 0 && uq.BudgetMin == 0) ||
+		(lowerMode == "research" && !uq.IsComparison && uq.Intent == IntentGeneralKnowledge) {
 		uq.Intent = IntentLiveWebSearch
 	}
 
 	// 6.5 Commercial Discovery
-	if (uq.IsCommercial || uq.Category != "" || discoverySignals.MatchString(lower)) && !uq.IsComparison && uq.Intent == IntentGeneralKnowledge && discoverySignals.MatchString(lower) {
+	if (uq.IsCommercial || uq.Category != "" || discoverySignals.MatchString(lower)) && !uq.IsComparison && uq.Intent == IntentGeneralKnowledge && (discoverySignals.MatchString(lower) || lowerMode == "shopping" || lowerMode == "buying" || lowerMode == "compare") {
 		uq.Intent = IntentBudgetDiscovery
 		uq.IsCommercial = true
 	}
 
-	// 7. Build clean search queries
+	// 7. Build clean search queries using normalized form
 	if uq.IsComparison && len(uq.ComparisonTargets) >= 2 {
 		uq.SearchQuery = uq.ComparisonTargets[0] + " vs " + uq.ComparisonTargets[1] + " comparison"
 		uq.AlternativeQuery = uq.ComparisonTargets[0] + " " + uq.ComparisonTargets[1]
 	} else if uq.IsComparison {
-		uq.SearchQuery = raw + " comparison"
-		uq.AlternativeQuery = raw
+		uq.SearchQuery = normalized + " comparison"
+		uq.AlternativeQuery = normalized
 	} else if uq.IsCommercial {
-		uq.SearchQuery = raw + " price in india specifications"
-		uq.AlternativeQuery = raw
+		uq.SearchQuery = normalized + " price in india specifications"
+		uq.AlternativeQuery = normalized
 	} else {
-		uq.SearchQuery = raw
-		uq.AlternativeQuery = raw
+		uq.SearchQuery = normalized
+		uq.AlternativeQuery = normalized
 	}
 
 	return uq

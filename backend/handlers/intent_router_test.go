@@ -88,6 +88,55 @@ func TestClassifyQueryIntent(t *testing.T) {
 			mode:     "research",
 			expected: IntentWebSearch,
 		},
+		// V10.5.1 Fused & Temporal Regression Cases
+		{
+			name:     "Fused iPhone 15vs iPhone 18pro Comparison",
+			query:    "iphone 15vs iphone 18pro",
+			mode:     "all",
+			expected: IntentShopping,
+		},
+		{
+			name:     "Fused iPhone15 vs iPhone18ProMax Comparison",
+			query:    "iphone15 vs iphone18promax",
+			mode:     "all",
+			expected: IntentShopping,
+		},
+		{
+			name:     "Fused S24Ultra vs S25Ultra Comparison",
+			query:    "s24ultra vs s25ultra",
+			mode:     "all",
+			expected: IntentShopping,
+		},
+		{
+			name:     "Fused MacBook M3vs M4 Comparison",
+			query:    "macbook m3vs m4",
+			mode:     "all",
+			expected: IntentShopping,
+		},
+		{
+			name:     "iPhone 18 vs iPhone 25 Comparison",
+			query:    "iphone 18 vs iphone 25",
+			mode:     "all",
+			expected: IntentShopping,
+		},
+		{
+			name:     "Latest Apple Watch Temporal Product Query",
+			query:    "latest apple watch",
+			mode:     "all",
+			expected: IntentWebSearch,
+		},
+		{
+			name:     "Latest AirPods Temporal Product Query",
+			query:    "latest airpods",
+			mode:     "all",
+			expected: IntentWebSearch,
+		},
+		{
+			name:     "Lowercase Python vs Java Programming Comparison",
+			query:    "python vs java",
+			mode:     "all",
+			expected: IntentDirectAnswer,
+		},
 	}
 
 	for _, tt := range tests {
