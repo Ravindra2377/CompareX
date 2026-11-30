@@ -452,6 +452,7 @@ RULES:
       );
 
     let receivedTokens = false;
+    let streamedSummary = "";
 
     try {
       const [token, deviceId] = await Promise.all([
@@ -494,6 +495,7 @@ RULES:
       const handleEvent = (event, data) => {
         if (event === "reset") {
           receivedTokens = false;
+          streamedSummary = "";
           if (onReset) onReset();
           return;
         }
@@ -507,12 +509,27 @@ RULES:
           } else if (event === "token" && onToken) {
             receivedTokens = true;
             const tokenText = parsed.t != null ? parsed.t : (typeof parsed === "string" ? parsed : "");
-            if (tokenText) onToken(tokenText);
+            if (tokenText) {
+              streamedSummary += tokenText;
+              onToken(tokenText);
+            }
           } else if (event === "done") {
             parsedDoneResult = formatResearchData(parsed, query, context, isCommercial);
             if (onDone) onDone(parsedDoneResult);
           }
         } catch {}
+      };
+
+      const processRawEventBlock = (rawEvent) => {
+        if (!rawEvent || !rawEvent.trim()) return;
+        const lines = rawEvent.split("\n");
+        let event = "";
+        let data = "";
+        for (const line of lines) {
+          if (line.startsWith("event: ")) event = line.slice(7).trim();
+          else if (line.startsWith("data: ")) data = line.slice(6).trim();
+        }
+        handleEvent(event, data);
       };
 
       if (resp.body && typeof resp.body.getReader === "function") {
@@ -528,35 +545,29 @@ RULES:
             throw abortErr;
           }
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) {
+            buffer += decoder.decode();
+            if (buffer.trim()) {
+              for (const rem of buffer.split("\n\n")) {
+                processRawEventBlock(rem);
+              }
+            }
+            break;
+          }
           buffer += decoder.decode(value, { stream: true });
 
           const events = buffer.split("\n\n");
           buffer = events.pop() || "";
 
           for (const rawEvent of events) {
-            const lines = rawEvent.split("\n");
-            let event = "";
-            let data = "";
-            for (const line of lines) {
-              if (line.startsWith("event: ")) event = line.slice(7).trim();
-              else if (line.startsWith("data: ")) data = line.slice(6).trim();
-            }
-            handleEvent(event, data);
+            processRawEventBlock(rawEvent);
           }
         }
       } else {
         const text = await resp.text();
         const events = text.split("\n\n");
         for (const rawEvent of events) {
-          const lines = rawEvent.split("\n");
-          let event = "";
-          let data = "";
-          for (const line of lines) {
-            if (line.startsWith("event: ")) event = line.slice(7).trim();
-            else if (line.startsWith("data: ")) data = line.slice(6).trim();
-          }
-          handleEvent(event, data);
+          processRawEventBlock(rawEvent);
         }
       }
 
@@ -567,7 +578,7 @@ RULES:
         return this.research(query, mode, history, context);
       }
       return {
-        summary: "",
+        summary: streamedSummary,
         keyTakeaways: [],
         sources: [],
         isProductQuery: isCommercial,
@@ -585,7 +596,7 @@ RULES:
       // Prevent duplicate AI requests if tokens were already streamed
       if (receivedTokens) {
         return {
-          summary: "",
+          summary: streamedSummary,
           keyTakeaways: [],
           sources: [],
           isProductQuery: isCommercial,

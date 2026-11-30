@@ -364,67 +364,79 @@ func synthesizeRecordFromSources(target, category string, state ProductReleaseSt
 	primarySrc := matchedSources[0]
 
 	var specs []models.SpecificationItem
-	specs = append(specs, models.SpecificationItem{
-		Feature:     "Release Status",
-		Value:       string(state),
-		Category:    "General",
-		EvidenceURL: primarySrc.URL,
-		SourceTitle: primarySrc.Title,
-	})
-
-	if m := chipSpecRe.FindString(combined); m != "" {
+	addedFeatures := make(map[string]bool)
+	addSpec := func(feature, value, cat string) {
+		val := strings.TrimSpace(value)
+		key := strings.ToLower(feature)
+		if val == "" || addedFeatures[key] {
+			return
+		}
+		addedFeatures[key] = true
 		specs = append(specs, models.SpecificationItem{
-			Feature:     "Processor",
-			Value:       strings.TrimSpace(m),
-			Category:    "Performance",
+			Feature:     feature,
+			Value:       val,
+			Category:    cat,
 			EvidenceURL: primarySrc.URL,
 			SourceTitle: primarySrc.Title,
 		})
+	}
+
+	addSpec("Release Status", string(state), "General")
+
+	// 1. Parse structured "Official technical specifications: Key: Val; Key: Val" blocks if present
+	if idx := strings.Index(combined, "Official technical specifications:"); idx >= 0 {
+		specBlock := combined[idx+len("Official technical specifications:"):]
+		for _, entry := range strings.Split(specBlock, ";") {
+			colonIdx := strings.Index(entry, ":")
+			if colonIdx <= 0 {
+				continue
+			}
+			k := strings.TrimSpace(entry[:colonIdx])
+			v := strings.TrimSpace(entry[colonIdx+1:])
+			if idxDot := strings.Index(v, " Official technical specifications"); idxDot > 0 {
+				v = strings.TrimSpace(v[:idxDot])
+			}
+			switch strings.ToLower(k) {
+			case "released":
+				addSpec("Release Date", v, "General")
+			case "processor":
+				addSpec("Processor", v, "Performance")
+			case "display":
+				addSpec("Display", v, "Display")
+			case "ram":
+				addSpec("RAM & Memory", v, "Performance")
+			case "storage":
+				addSpec("Storage", v, "Performance")
+			case "rear camera":
+				addSpec("Camera System", v, "Camera")
+			case "battery":
+				addSpec("Battery Life", v, "Battery")
+			case "connectivity":
+				addSpec("Connectivity", v, "Connectivity")
+			case "os":
+				addSpec("OS & Support", v, "Software")
+			}
+		}
+	}
+
+	// 2. Regex fallback for unstructured snippets
+	if m := chipSpecRe.FindString(combined); m != "" {
+		addSpec("Processor", m, "Performance")
 	}
 	if m := displaySpecRe.FindString(combined); m != "" {
-		specs = append(specs, models.SpecificationItem{
-			Feature:     "Display",
-			Value:       strings.TrimSpace(m),
-			Category:    "Display",
-			EvidenceURL: primarySrc.URL,
-			SourceTitle: primarySrc.Title,
-		})
+		addSpec("Display", m, "Display")
 	}
 	if m := refreshSpecRe.FindString(combined); m != "" {
-		specs = append(specs, models.SpecificationItem{
-			Feature:     "Refresh Rate",
-			Value:       strings.TrimSpace(m),
-			Category:    "Display",
-			EvidenceURL: primarySrc.URL,
-			SourceTitle: primarySrc.Title,
-		})
+		addSpec("Refresh Rate", m, "Display")
 	}
 	if m := cameraSpecRe.FindString(combined); m != "" {
-		specs = append(specs, models.SpecificationItem{
-			Feature:     "Camera System",
-			Value:       strings.TrimSpace(m),
-			Category:    "Camera",
-			EvidenceURL: primarySrc.URL,
-			SourceTitle: primarySrc.Title,
-		})
+		addSpec("Camera System", m, "Camera")
 	}
 	if m := wifiSpecRe.FindString(combined); m != "" {
-		specs = append(specs, models.SpecificationItem{
-			Feature:     "Connectivity",
-			Value:       strings.TrimSpace(m),
-			Category:    "Connectivity",
-			EvidenceURL: primarySrc.URL,
-			SourceTitle: primarySrc.Title,
-		})
+		addSpec("Connectivity", m, "Connectivity")
 	}
 	if m := batterySpecRe.FindString(combined); m != "" {
-		specs = append(specs, models.SpecificationItem{
-			Feature:     "Battery Life",
-			Value:       strings.TrimSpace(m),
-			Category:    "Battery",
-			EvidenceURL: primarySrc.URL,
-			SourceTitle: primarySrc.Title,
-		})
+		addSpec("Battery Life", m, "Battery")
 	}
 
 	var refs []models.SourceReference

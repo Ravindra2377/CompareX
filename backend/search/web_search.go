@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"html"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +61,17 @@ func SearchWeb(ctx context.Context, query string, maxResults int) ([]models.Sour
 	// 2. Query DuckDuckGo Lite search if Serper not configured or returned empty
 	if len(sources) == 0 {
 		sources, err = searchDuckDuckGoLite(ctx, cleanQuery, maxResults)
+	}
+
+	// 3. Official MediaWiki API fallback (works reliably from cloud datacenter IPs without bot challenges)
+	if len(sources) == 0 {
+		wikiSources, wikiErr := searchWikipediaAPI(ctx, cleanQuery, maxResults)
+		if len(wikiSources) > 0 {
+			sources = wikiSources
+			err = nil
+		} else if err == nil {
+			err = wikiErr
+		}
 	}
 
 	if err != nil && len(sources) == 0 {
@@ -284,4 +297,277 @@ func cleanHTMLText(raw string) string {
 	unescaped := html.UnescapeString(stripped)
 	fields := strings.Fields(unescaped)
 	return strings.Join(fields, " ")
+}
+
+var (
+	wikiQuerySuffixNoiseRe = regexp.MustCompile(`(?i)\b(official\s+technical\s+specifications|official\s+release\s+date|comparison\s+specifications|technical\s+specifications|price\s+in\s+india|specifications|comparison|official|specs)\b`)
+	wikiRefBlockRe         = regexp.MustCompile(`(?is)<ref[^>]*>.*?</ref>|<ref[^/>]*/\s*>`)
+	wikiCommentRe          = regexp.MustCompile(`(?is)<!--.*?-->`)
+	wikiStartDateRe        = regexp.MustCompile(`(?i)\{\{\s*start\s+date(?:\s+and\s+age)?\s*\|\s*(\d{4})\s*\|\s*(\d{1,2})\s*\|\s*(\d{1,2})[^}]*\}\}`)
+	wikiConvertRe          = regexp.MustCompile(`(?i)\{\{\s*(?:convert|cvt)\s*\|\s*([0-9\.x]+)\s*\|\s*(in|mm|g|kg|mAh)\b[^}]*\}\}`)
+	wikiResxRe             = regexp.MustCompile(`(?i)\{\{\s*resx\s*\|\s*(\d+)\s*\|\s*(\d+)[^}]*\}\}`)
+	wikiLinkPipeRe         = regexp.MustCompile(`\[\[[^\]|]+\|([^\]]+)\]\]`)
+	wikiLinkPlainRe        = regexp.MustCompile(`\[\[([^\]]+)\]\]`)
+	wikiFNumberRe          = regexp.MustCompile(`(?i)\{\{\s*f/\s*\}\}`)
+	wikiNbspRe             = regexp.MustCompile(`(?i)\{\{\s*nbsp\s*\}\}|&nbsp;`)
+	wikiTemplateWrapperRe  = regexp.MustCompile(`(?i)\{\{\s*(?:ubl|unbulleted\s+list|plainlist|nowrap|hlist)\s*\|`)
+	wikiGenericTemplateRe  = regexp.MustCompile(`\{\{[^{}]*\}\}`)
+)
+
+type mediaWikiSearchResp struct {
+	Query struct {
+		Search []struct {
+			PageID  int    `json:"pageid"`
+			Title   string `json:"title"`
+			Snippet string `json:"snippet"`
+		} `json:"search"`
+	} `json:"query"`
+}
+
+type mediaWikiPagesResp struct {
+	Query struct {
+		Pages map[string]struct {
+			PageID    int    `json:"pageid"`
+			Title     string `json:"title"`
+			Extract   string `json:"extract"`
+			Revisions []struct {
+				Content string `json:"*"`
+			} `json:"revisions"`
+		} `json:"pages"`
+	} `json:"query"`
+}
+
+func cleanWikipediaSearchQuery(q string) string {
+	cleaned := strings.TrimSpace(wikiQuerySuffixNoiseRe.ReplaceAllString(q, " "))
+	fields := strings.Fields(cleaned)
+	if len(fields) == 0 {
+		return strings.TrimSpace(q)
+	}
+	return strings.Join(fields, " ")
+}
+
+func searchWikipediaAPI(ctx context.Context, query string, maxResults int) ([]models.Source, error) {
+	searchTerm := cleanWikipediaSearchQuery(query)
+	if searchTerm == "" {
+		return nil, nil
+	}
+	limit := maxResults
+	if limit > 3 {
+		limit = 3
+	}
+
+	searchURL := fmt.Sprintf(
+		"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=%s&srlimit=%d&utf8=1&format=json",
+		url.QueryEscape(searchTerm),
+		limit,
+	)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "CompareZ-Intelligence/1.0 (+https://github.com/Ravindra2377/CompareX)")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := webHTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil
+	}
+
+	var sr mediaWikiSearchResp
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 512*1024)).Decode(&sr); err != nil {
+		return nil, err
+	}
+	if len(sr.Query.Search) == 0 {
+		return nil, nil
+	}
+
+	pageIDs := make([]string, 0, len(sr.Query.Search))
+	orderedIDs := make([]string, 0, len(sr.Query.Search))
+	searchSnippets := make(map[string]string, len(sr.Query.Search))
+	for _, hit := range sr.Query.Search {
+		idStr := strconv.Itoa(hit.PageID)
+		pageIDs = append(pageIDs, idStr)
+		orderedIDs = append(orderedIDs, idStr)
+		searchSnippets[idStr] = cleanHTMLText(hit.Snippet)
+	}
+
+	detailsURL := fmt.Sprintf(
+		"https://en.wikipedia.org/w/api.php?action=query&pageids=%s&prop=extracts|revisions&exintro=1&explaintext=1&rvprop=content&rvsection=0&format=json",
+		url.QueryEscape(strings.Join(pageIDs, "|")),
+	)
+	dReq, err := http.NewRequestWithContext(ctx, http.MethodGet, detailsURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	dReq.Header.Set("User-Agent", "CompareZ-Intelligence/1.0 (+https://github.com/Ravindra2377/CompareX)")
+	dReq.Header.Set("Accept", "application/json")
+
+	dResp, err := webHTTPClient.Do(dReq)
+	if err != nil {
+		return nil, err
+	}
+	defer dResp.Body.Close()
+	if dResp.StatusCode != http.StatusOK {
+		return nil, nil
+	}
+
+	var pr mediaWikiPagesResp
+	if err := json.NewDecoder(io.LimitReader(dResp.Body, 2*1024*1024)).Decode(&pr); err != nil {
+		return nil, err
+	}
+
+	sources := make([]models.Source, 0, len(orderedIDs))
+	for _, idStr := range orderedIDs {
+		page, ok := pr.Query.Pages[idStr]
+		if !ok || strings.TrimSpace(page.Title) == "" {
+			continue
+		}
+
+		intro := cleanHTMLText(page.Extract)
+		if intro == "" {
+			intro = searchSnippets[idStr]
+		}
+		if runes := []rune(intro); len(runes) > 550 {
+			intro = string(runes[:550]) + "..."
+		}
+
+		infoboxSummary := ""
+		if len(page.Revisions) > 0 && page.Revisions[0].Content != "" {
+			infoboxSummary = parseWikiInfoboxSpecs(page.Revisions[0].Content)
+		}
+
+		combinedSnippet := intro
+		if infoboxSummary != "" {
+			combinedSnippet = strings.TrimSpace(intro + " Official technical specifications: " + infoboxSummary)
+		}
+		combinedSnippet = SanitizePromptInjection(combinedSnippet)
+		if runes := []rune(combinedSnippet); len(runes) > 1100 {
+			combinedSnippet = string(runes[:1100]) + "..."
+		}
+
+		wikiURL := "https://en.wikipedia.org/wiki/" + url.PathEscape(strings.ReplaceAll(page.Title, " ", "_"))
+		sources = append(sources, models.Source{
+			Number:  len(sources) + 1,
+			Title:   SanitizePromptInjection(page.Title + " — Technical Specifications & Release Overview"),
+			URL:     wikiURL,
+			Domain:  "en.wikipedia.org",
+			Snippet: combinedSnippet,
+		})
+	}
+
+	return sources, nil
+}
+
+func parseWikiInfoboxSpecs(wikitext string) string {
+	// Also note if Dynamic Island is mentioned anywhere in the lead wikitext (including citation titles)
+	hasDynamicIsland := strings.Contains(strings.ToLower(wikitext), "dynamic island")
+
+	cleaned := wikiCommentRe.ReplaceAllString(wikitext, " ")
+	cleaned = wikiRefBlockRe.ReplaceAllString(cleaned, " ")
+
+	wantedFields := []struct {
+		keys  []string
+		label string
+	}{
+		{[]string{"released", "release_date"}, "Released"},
+		{[]string{"soc", "cpu", "processor"}, "Processor"},
+		{[]string{"display"}, "Display"},
+		{[]string{"memory", "ram"}, "RAM"},
+		{[]string{"storage"}, "Storage"},
+		{[]string{"rear_camera", "camera"}, "Rear Camera"},
+		{[]string{"battery"}, "Battery"},
+		{[]string{"connectivity"}, "Connectivity"},
+		{[]string{"os"}, "OS"},
+	}
+
+	rawFields := extractInfoboxFieldMap(cleaned)
+	var parts []string
+	for _, wf := range wantedFields {
+		for _, k := range wf.keys {
+			if val, ok := rawFields[k]; ok {
+				cleanVal := cleanWikitextValue(val)
+				if cleanVal != "" {
+					if wf.label == "Display" && hasDynamicIsland && !strings.Contains(strings.ToLower(cleanVal), "dynamic island") {
+						cleanVal += " (with Dynamic Island)"
+					}
+					parts = append(parts, wf.label+": "+cleanVal)
+					break
+				}
+			}
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+func extractInfoboxFieldMap(wikitext string) map[string]string {
+	out := make(map[string]string)
+	lines := strings.Split(wikitext, "\n")
+	currentKey := ""
+	var currentVal strings.Builder
+	braceDepth := 0
+
+	flush := func() {
+		if currentKey != "" {
+			if _, exists := out[currentKey]; !exists {
+				out[currentKey] = strings.TrimSpace(currentVal.String())
+			}
+		}
+		currentKey = ""
+		currentVal.Reset()
+		braceDepth = 0
+	}
+
+	for _, rawLine := range lines {
+		line := strings.TrimSpace(rawLine)
+		if braceDepth <= 0 && strings.HasPrefix(line, "|") {
+			if eqIdx := strings.Index(line, "="); eqIdx > 1 {
+				flush()
+				key := strings.ToLower(strings.TrimSpace(line[1:eqIdx]))
+				val := strings.TrimSpace(line[eqIdx+1:])
+				currentKey = key
+				currentVal.WriteString(val)
+				braceDepth = strings.Count(val, "{{") - strings.Count(val, "}}")
+				continue
+			}
+		}
+		if currentKey != "" {
+			if braceDepth <= 0 && (strings.HasPrefix(line, "}}") || strings.HasPrefix(line, "'''")) {
+				flush()
+				continue
+			}
+			currentVal.WriteString(" ")
+			currentVal.WriteString(line)
+			braceDepth += strings.Count(line, "{{") - strings.Count(line, "}}")
+		}
+	}
+	flush()
+	return out
+}
+
+func cleanWikitextValue(v string) string {
+	s := v
+	s = wikiStartDateRe.ReplaceAllString(s, "$1-$2-$3")
+	s = wikiConvertRe.ReplaceAllString(s, "$1-$2")
+	s = wikiResxRe.ReplaceAllString(s, "$1x$2")
+	s = wikiFNumberRe.ReplaceAllString(s, "f/")
+	s = wikiNbspRe.ReplaceAllString(s, " ")
+	s = wikiTemplateWrapperRe.ReplaceAllString(s, " ")
+	for i := 0; i < 3; i++ {
+		s = wikiGenericTemplateRe.ReplaceAllString(s, " ")
+	}
+	s = wikiLinkPipeRe.ReplaceAllString(s, "$1")
+	s = wikiLinkPlainRe.ReplaceAllString(s, "$1")
+	s = strings.ReplaceAll(s, "'''", "")
+	s = strings.ReplaceAll(s, "''", "")
+	s = strings.ReplaceAll(s, "|", ", ")
+	s = cleanHTMLText(s)
+	if runes := []rune(s); len(runes) > 220 {
+		s = string(runes[:220])
+	}
+	return strings.Trim(strings.TrimSpace(s), ",; ")
 }

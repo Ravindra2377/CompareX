@@ -36,6 +36,7 @@ var authoritativeDomains = []string{
 	"gsmarena.com",
 	"rtings.com",
 	"notebookcheck.net",
+	"wikipedia.org",
 }
 
 func isAuthoritativeDomain(domain string) bool {
