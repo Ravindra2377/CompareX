@@ -25,7 +25,7 @@ func (a *AmazonIndiaProvider) Name() string { return "Amazon" }
 func (a *AmazonIndiaProvider) Type() string { return "Online marketplace" }
 
 func (a *AmazonIndiaProvider) SupportsCategory(category string) bool {
-	return true
+	return !IsAutomotiveOrMobilityCategory(category)
 }
 
 func IsAmazonCreatorsAPIConfigured() bool {
@@ -35,6 +35,9 @@ func IsAmazonCreatorsAPIConfigured() bool {
 }
 
 func (a *AmazonIndiaProvider) BuildOffer(_ context.Context, target ResolvedMerchantTarget) (models.MerchantOffer, bool) {
+	if !a.SupportsCategory(target.Category) {
+		return models.MerchantOffer{}, false
+	}
 	q := strings.TrimSpace(target.NormalizedModel)
 	if q == "" {
 		return models.MerchantOffer{}, false
@@ -46,6 +49,7 @@ func (a *AmazonIndiaProvider) BuildOffer(_ context.Context, target ResolvedMerch
 	}
 
 	finalURL, isAff, affNet := WrapAffiliateURL(rawURL, a.ID())
+	nowISO := time.Now().UTC().Format(time.RFC3339)
 
 	return models.MerchantOffer{
 		MerchantID:       a.ID(),
@@ -53,13 +57,15 @@ func (a *AmazonIndiaProvider) BuildOffer(_ context.Context, target ResolvedMerch
 		MerchantType:     a.Type(),
 		ProductQuery:     q,
 		ExactVariant:     q,
+		StorageVariant:   target.StorageVariant,
 		Domain:           "amazon.in",
 		URL:              finalURL,
 		LinkType:         "retailer_search",
-		ActionLabel:      "View product",
+		ActionLabel:      "Search product",
+		ListingVerified:  false,
 		PriceVerified:    false,
 		IsAffiliate:      isAff,
 		AffiliateNetwork: affNet,
-		VerifiedAt:       time.Now().UTC().Format(time.RFC3339),
+		GeneratedAt:      nowISO,
 	}, true
 }

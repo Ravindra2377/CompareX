@@ -2,6 +2,7 @@ package merchants
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -37,9 +38,18 @@ var allowedMerchantDomains = []string{
 	"ad.admitad.com",    // Admitad deep link domain when affiliate mode is active
 }
 
+var storageTokenRe = regexp.MustCompile(`(?i)\b(\d+)\s*(gb|tb)\b`)
+
+// AllowedMerchantDomains returns a copy of the authoritative approved merchant domains list.
+func AllowedMerchantDomains() []string {
+	out := make([]string, len(allowedMerchantDomains))
+	copy(out, allowedMerchantDomains)
+	return out
+}
+
 // ValidateMerchantURL verifies that a purchase link uses HTTPS, has a valid host,
 // and belongs to an approved manufacturer, retailer, or configured affiliate domain.
-// It prevents any LLM-hallucinated or untrusted URLs from reaching the user.
+// Note: Domain validation alone does NOT make a link a verified product listing.
 func ValidateMerchantURL(rawURL string, extraAllowedDomains ...string) bool {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
@@ -66,11 +76,58 @@ func ValidateMerchantURL(rawURL string, extraAllowedDomains ...string) bool {
 	return false
 }
 
+// IsDirectProductURL checks whether a validated URL points to an actual product detail page
+// rather than a search results page or generic homepage.
+func IsDirectProductURL(rawURL string) bool {
+	if !ValidateMerchantURL(rawURL) {
+		return false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	pathLower := strings.ToLower(strings.TrimSpace(parsed.Path))
+	if pathLower == "" || pathLower == "/" || pathLower == "/in" || pathLower == "/in/" ||
+		pathLower == "/en-in" || pathLower == "/en-in/" {
+		return false
+	}
+	// Reject search URLs
+	if strings.Contains(pathLower, "/search") || strings.HasPrefix(pathLower, "/s") ||
+		strings.Contains(pathLower, "/ps/") || strings.Contains(pathLower, "/aisearch") {
+		return false
+	}
+	q := parsed.Query()
+	if q.Get("k") != "" || q.Get("q") != "" || q.Get("searchvalue") != "" {
+		return false
+	}
+	// Require meaningful path depth or known product detail path patterns
+	segments := strings.Split(strings.Trim(pathLower, "/"), "/")
+	return len(segments) >= 2
+}
+
+// ExtractStorageTokens returns normalized storage capacity tokens (e.g. "128gb", "256gb", "1tb").
+func ExtractStorageTokens(s string) []string {
+	matches := storageTokenRe.FindAllStringSubmatch(strings.ToLower(s), -1)
+	var out []string
+	seen := make(map[string]bool)
+	for _, m := range matches {
+		if len(m) >= 3 {
+			tok := m[1] + m[2]
+			if !seen[tok] {
+				seen[tok] = true
+				out = append(out, tok)
+			}
+		}
+	}
+	return out
+}
+
 // ExtractModelTokens returns alphanumeric model identifiers (excluding storage/connectivity units)
 // so variant checks never substitute a different product generation or tier.
 func ExtractModelTokens(s string) []string {
+	cleaned := storageTokenRe.ReplaceAllString(strings.ToLower(s), " ")
 	var tokens []string
-	for _, f := range strings.Fields(strings.ToLower(s)) {
+	for _, f := range strings.Fields(cleaned) {
 		clean := strings.Trim(f, "()[].,:;!?\"'")
 		if clean == "" || clean == "5g" || clean == "4g" ||
 			strings.HasSuffix(clean, "gb") || strings.HasSuffix(clean, "tb") ||
@@ -91,8 +148,8 @@ func ExtractModelTokens(s string) []string {
 	return tokens
 }
 
-// ValidateExactVariantMatch ensures a candidate product title matches the requested model generation
-// and variant qualifiers (Pro, Max, Ultra, Plus, Mini, Air) without substitution.
+// ValidateExactVariantMatch ensures a candidate product title matches the requested brand, model generation,
+// storage capacity (when requested), and variant qualifiers (Pro, Max, Ultra, Plus, Mini, Air, FE, Lite) without substitution.
 func ValidateExactVariantMatch(requested, candidate string) bool {
 	reqLower := strings.ToLower(strings.TrimSpace(requested))
 	candLower := strings.ToLower(strings.TrimSpace(candidate))
@@ -100,12 +157,32 @@ func ValidateExactVariantMatch(requested, candidate string) bool {
 		return false
 	}
 
-	for _, mod := range []string{"ultra", "pro", "max", "plus", "mini"} {
-		if strings.Contains(reqLower, mod) != strings.Contains(candLower, mod) {
+	// 1. Variant tier qualifier parity
+	for _, mod := range []string{"ultra", "pro", "max", "plus", "mini", "fe", "lite"} {
+		if containsWordToken(reqLower, mod) != containsWordToken(candLower, mod) {
 			return false
 		}
 	}
 
+	// 2. Storage variant parity when the requested query specifies a storage size (e.g. 128GB vs 256GB)
+	reqStorage := ExtractStorageTokens(reqLower)
+	candStorage := ExtractStorageTokens(candLower)
+	if len(reqStorage) > 0 && len(candStorage) > 0 {
+		for _, rs := range reqStorage {
+			found := false
+			for _, cs := range candStorage {
+				if rs == cs {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+	}
+
+	// 3. Model number / generation parity (e.g. 15 vs 16 vs 18, s24 vs s25, xm4 vs xm5)
 	reqTokens := ExtractModelTokens(reqLower)
 	candTokens := ExtractModelTokens(candLower)
 	if len(reqTokens) > 0 {
@@ -126,4 +203,30 @@ func ValidateExactVariantMatch(requested, candidate string) bool {
 		}
 	}
 	return true
+}
+
+func containsWordToken(s, word string) bool {
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	}) {
+		if f == word {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateListingIdentity verifies both the destination URL and the exact product variant identity
+// before an offer can be upgraded from a search link ("Search product") to a verified listing ("View product").
+func ValidateListingIdentity(requestedModel, listingTitle, listingURL string, allowedDomain ...string) bool {
+	if !ValidateMerchantURL(listingURL, allowedDomain...) {
+		return false
+	}
+	if !IsDirectProductURL(listingURL) {
+		return false
+	}
+	if strings.TrimSpace(listingTitle) == "" {
+		return false
+	}
+	return ValidateExactVariantMatch(requestedModel, listingTitle)
 }

@@ -9,12 +9,32 @@ import MerchantService, {
   validateMerchantUrl,
 } from "../services/MerchantService";
 
+function resolveOfferActionLabel(offer) {
+  if (offer?.action_label) {
+    if (offer.link_type === "retailer_search" && offer.action_label === "View product") {
+      return "Search product";
+    }
+    if (offer.link_type === "official_store" && !offer.listing_verified && offer.action_label === "View product") {
+      return "Official store";
+    }
+    return offer.action_label;
+  }
+  if (offer?.link_type === "verified_product" && offer?.listing_verified) {
+    return "View product";
+  }
+  if (offer?.link_type === "official_store") {
+    return "Official store";
+  }
+  return "Search product";
+}
+
 export default function WhereToBuy({
   product,
   query,
   brand,
   category,
   compact = false,
+  surface = "app",
   maxItems,
   onOpenUrl,
   style,
@@ -27,7 +47,8 @@ export default function WhereToBuy({
     const c = category || product?.category || "";
     const links = product?.source_links || product?.sourceLinks || [];
     const officialUrl = links[0]?.url || "";
-    return { query: q, brand: b, category: c, officialUrl };
+    const officialTitle = links[0]?.title || "";
+    return { query: q, brand: b, category: c, officialUrl, officialTitle };
   }, [product, query, brand, category]);
 
   const initialData = useMemo(
@@ -40,18 +61,23 @@ export default function WhereToBuy({
 
   useEffect(() => {
     setOfferData(initialData);
-    let mounted = true;
-    if (resolvedParams.query) {
-      MerchantService.getOffers(resolvedParams).then((remote) => {
-        if (mounted && remote?.offers?.length > 0) {
-          setOfferData(remote);
-        }
-      });
+  }, [initialData]);
+
+  // Only request backend merchant links when the Where to Buy panel is expanded (lazy fetch + cached)
+  useEffect(() => {
+    if (!expanded || !resolvedParams.query) {
+      return undefined;
     }
+    let mounted = true;
+    MerchantService.getOffers(resolvedParams).then((remote) => {
+      if (mounted && remote?.offers?.length > 0) {
+        setOfferData(remote);
+      }
+    });
     return () => {
       mounted = false;
     };
-  }, [initialData, resolvedParams]);
+  }, [expanded, resolvedParams]);
 
   const offers = useMemo(() => {
     const list = (offerData?.offers || []).filter((o) => validateMerchantUrl(o.url));
@@ -68,6 +94,18 @@ export default function WhereToBuy({
   const handleOpenOffer = async (offer) => {
     if (!offer?.url || !validateMerchantUrl(offer.url)) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+    // Privacy-safe outbound click tracking (no private prompt or query logged)
+    MerchantService.trackClick({
+      merchantId: offer.merchant_id,
+      merchantName: offer.merchant_name,
+      linkType: offer.link_type,
+      category: offerData?.category || resolvedParams.category,
+      brand: offerData?.brand || resolvedParams.brand,
+      surface,
+      isAffiliate: offer.is_affiliate,
+    });
+
     if (onOpenUrl) {
       onOpenUrl(offer.url, `${offer.merchant_name} — ${offer.exact_variant || resolvedParams.query}`);
       return;
@@ -138,74 +176,77 @@ export default function WhereToBuy({
 
       {expanded && (
         <View style={styles.listWrap}>
-          {offers.map((offer, idx) => (
-            <View
-              key={`${offer.merchant_id}-${idx}`}
-              style={[
-                styles.merchantRow,
-                idx < offers.length - 1 && {
-                  borderBottomWidth: 1,
-                  borderBottomColor: themeColors.line || themeColors.border,
-                },
-              ]}
-            >
-              <View style={styles.merchantInfo}>
-                <Text
-                  style={[
-                    FONTS.uiBodyBold,
-                    {
-                      fontSize: 13.5,
-                      color: themeColors.ink || themeColors.textPrimary,
-                    },
-                  ]}
-                >
-                  {offer.merchant_name}
-                </Text>
-                <Text
-                  style={[
-                    FONTS.uiBody,
-                    {
-                      fontSize: 11.5,
-                      color: themeColors.inkSoft || themeColors.textSecondary,
-                      marginTop: 1,
-                    },
-                  ]}
-                >
-                  {offer.merchant_type}
-                  {offer.price_verified && offer.price > 0
-                    ? ` · ₹${offer.price.toLocaleString("en-IN")}`
-                    : ""}
-                </Text>
-              </View>
-
-              <TouchableOpacity
+          {offers.map((offer, idx) => {
+            const actionLabel = resolveOfferActionLabel(offer);
+            return (
+              <View
+                key={`${offer.merchant_id}-${idx}`}
                 style={[
-                  styles.viewProductBtn,
-                  {
-                    backgroundColor: `${themeColors.primary}15`,
-                    borderColor: `${themeColors.primary}40`,
+                  styles.merchantRow,
+                  idx < offers.length - 1 && {
+                    borderBottomWidth: 1,
+                    borderBottomColor: themeColors.line || themeColors.border,
                   },
                 ]}
-                onPress={() => handleOpenOffer(offer)}
-                activeOpacity={0.8}
               >
-                <Text
+                <View style={styles.merchantInfo}>
+                  <Text
+                    style={[
+                      FONTS.uiBodyBold,
+                      {
+                        fontSize: 13.5,
+                        color: themeColors.ink || themeColors.textPrimary,
+                      },
+                    ]}
+                  >
+                    {offer.merchant_name}
+                  </Text>
+                  <Text
+                    style={[
+                      FONTS.uiBody,
+                      {
+                        fontSize: 11.5,
+                        color: themeColors.inkSoft || themeColors.textSecondary,
+                        marginTop: 1,
+                      },
+                    ]}
+                  >
+                    {offer.merchant_type}
+                    {offer.price_verified && offer.price > 0
+                      ? ` · ₹${offer.price.toLocaleString("en-IN")}`
+                      : ""}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
                   style={[
-                    FONTS.uiBodyBold,
-                    { fontSize: 12, color: themeColors.primary },
+                    styles.viewProductBtn,
+                    {
+                      backgroundColor: `${themeColors.primary}15`,
+                      borderColor: `${themeColors.primary}40`,
+                    },
                   ]}
+                  onPress={() => handleOpenOffer(offer)}
+                  activeOpacity={0.8}
                 >
-                  {offer.action_label || "View product"}
-                </Text>
-                <Ionicons
-                  name="open-outline"
-                  size={12}
-                  color={themeColors.primary}
-                  style={{ marginLeft: 4 }}
-                />
-              </TouchableOpacity>
-            </View>
-          ))}
+                  <Text
+                    style={[
+                      FONTS.uiBodyBold,
+                      { fontSize: 12, color: themeColors.primary },
+                    ]}
+                  >
+                    {actionLabel}
+                  </Text>
+                  <Ionicons
+                    name="open-outline"
+                    size={12}
+                    color={themeColors.primary}
+                    style={{ marginLeft: 4 }}
+                  />
+                </TouchableOpacity>
+              </View>
+            );
+          })}
 
           <Text
             style={[
@@ -215,7 +256,7 @@ export default function WhereToBuy({
             ]}
           >
             {offerData?.price_disclaimer ||
-              "Check the retailer for current price and availability."}
+              "Prices and availability must be confirmed on the retailer's website."}
           </Text>
 
           {offerData?.affiliate_disclosure ? (

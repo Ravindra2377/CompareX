@@ -339,33 +339,62 @@ func EnrichProductsFromSearchEvidence(uq UnderstoodQuery, res ResolutionResult, 
 	return res
 }
 
+var officialDomains = []string{
+	"apple.com", "samsung.com", "sony.co.in", "sony.com", "boseindia.com", "bose.com",
+	"sennheiser-hearing.com", "oneplus.in", "oneplus.com", "mi.com", "store.google.com",
+	"dell.com", "lenovo.com", "asus.com", "hp.com", "acer.com", "lg.com", "philips.co.in",
+	"tatamotors.com",
+}
+
+func sourceTrustTier(src models.Source) (int, string) {
+	host := strings.ToLower(strings.TrimSpace(src.Domain))
+	if host == "" {
+		host = strings.ToLower(src.URL)
+	}
+	for _, od := range officialDomains {
+		if host == od || strings.HasSuffix(host, "."+od) || strings.Contains(host, od) {
+			return 1, "Official Manufacturer Evidence"
+		}
+	}
+	if strings.Contains(host, "wikipedia.org") {
+		return 3, "Secondary Encyclopedia Reference"
+	}
+	return 2, "Live Web Evidence"
+}
+
 func synthesizeRecordFromSources(target, category string, state ProductReleaseState, sources []models.Source) (models.ProductIntelligenceRecord, bool) {
 	targetLower := strings.ToLower(strings.TrimSpace(target))
 	modelTokens := extractModelTokens(targetLower)
 	wordTokens := strings.Fields(targetLower)
 
 	var matchedSources []models.Source
-	var combinedBuilder strings.Builder
 	for _, src := range sources {
 		textLower := strings.ToLower(src.Title + " " + src.Snippet + " " + src.URL)
 		if sourceMentionsEntity(textLower, targetLower, modelTokens, wordTokens) {
 			matchedSources = append(matchedSources, src)
-			combinedBuilder.WriteString(src.Title)
-			combinedBuilder.WriteString(". ")
-			combinedBuilder.WriteString(src.Snippet)
-			combinedBuilder.WriteString(" ")
 		}
 	}
 	if len(matchedSources) == 0 {
 		return models.ProductIntelligenceRecord{}, false
 	}
 
-	combined := combinedBuilder.String()
+	// Prioritize official manufacturer sources first, then primary tech publications, then secondary references (e.g. Wikipedia)
+	for i := 0; i < len(matchedSources); i++ {
+		for j := i + 1; j < len(matchedSources); j++ {
+			ti, _ := sourceTrustTier(matchedSources[i])
+			tj, _ := sourceTrustTier(matchedSources[j])
+			if tj < ti {
+				matchedSources[i], matchedSources[j] = matchedSources[j], matchedSources[i]
+			}
+		}
+	}
+
 	primarySrc := matchedSources[0]
+	_, primaryVerificationType := sourceTrustTier(primarySrc)
 
 	var specs []models.SpecificationItem
 	addedFeatures := make(map[string]bool)
-	addSpec := func(feature, value, cat string) {
+	addSpecFromSource := func(feature, value, cat string, src models.Source) {
 		val := strings.TrimSpace(value)
 		key := strings.ToLower(feature)
 		if val == "" || addedFeatures[key] {
@@ -376,76 +405,81 @@ func synthesizeRecordFromSources(target, category string, state ProductReleaseSt
 			Feature:     feature,
 			Value:       val,
 			Category:    cat,
-			EvidenceURL: primarySrc.URL,
-			SourceTitle: primarySrc.Title,
+			EvidenceURL: src.URL,
+			SourceTitle: src.Title,
 		})
 	}
 
-	addSpec("Release Status", string(state), "General")
+	addSpecFromSource("Release Status", string(state), "General", primarySrc)
 
-	// 1. Parse structured "Official technical specifications: Key: Val; Key: Val" blocks if present
-	if idx := strings.Index(combined, "Official technical specifications:"); idx >= 0 {
-		specBlock := combined[idx+len("Official technical specifications:"):]
-		for _, entry := range strings.Split(specBlock, ";") {
-			colonIdx := strings.Index(entry, ":")
-			if colonIdx <= 0 {
-				continue
-			}
-			k := strings.TrimSpace(entry[:colonIdx])
-			v := strings.TrimSpace(entry[colonIdx+1:])
-			if idxDot := strings.Index(v, " Official technical specifications"); idxDot > 0 {
-				v = strings.TrimSpace(v[:idxDot])
-			}
-			switch strings.ToLower(k) {
-			case "released":
-				addSpec("Release Date", v, "General")
-			case "processor":
-				addSpec("Processor", v, "Performance")
-			case "display":
-				addSpec("Display", v, "Display")
-			case "ram":
-				addSpec("RAM & Memory", v, "Performance")
-			case "storage":
-				addSpec("Storage", v, "Performance")
-			case "rear camera":
-				addSpec("Camera System", v, "Camera")
-			case "battery":
-				addSpec("Battery Life", v, "Battery")
-			case "connectivity":
-				addSpec("Connectivity", v, "Connectivity")
-			case "os":
-				addSpec("OS & Support", v, "Software")
+	// 1. Claim-level extraction: inspect each source individually in priority order so every extracted
+	// specification is attributed to the exact source snippet that contains that claim.
+	for _, src := range matchedSources {
+		srcText := src.Title + ". " + src.Snippet
+		if idx := strings.Index(srcText, "Official technical specifications:"); idx >= 0 {
+			specBlock := srcText[idx+len("Official technical specifications:"):]
+			for _, entry := range strings.Split(specBlock, ";") {
+				colonIdx := strings.Index(entry, ":")
+				if colonIdx <= 0 {
+					continue
+				}
+				k := strings.TrimSpace(entry[:colonIdx])
+				v := strings.TrimSpace(entry[colonIdx+1:])
+				if idxDot := strings.Index(v, " Official technical specifications"); idxDot > 0 {
+					v = strings.TrimSpace(v[:idxDot])
+				}
+				switch strings.ToLower(k) {
+				case "released":
+					addSpecFromSource("Release Date", v, "General", src)
+				case "processor":
+					addSpecFromSource("Processor", v, "Performance", src)
+				case "display":
+					addSpecFromSource("Display", v, "Display", src)
+				case "ram":
+					addSpecFromSource("RAM & Memory", v, "Performance", src)
+				case "storage":
+					addSpecFromSource("Storage", v, "Performance", src)
+				case "rear camera":
+					addSpecFromSource("Camera System", v, "Camera", src)
+				case "battery":
+					addSpecFromSource("Battery Life", v, "Battery", src)
+				case "connectivity":
+					addSpecFromSource("Connectivity", v, "Connectivity", src)
+				case "os":
+					addSpecFromSource("OS & Support", v, "Software", src)
+				}
 			}
 		}
-	}
 
-	// 2. Regex fallback for unstructured snippets
-	if m := chipSpecRe.FindString(combined); m != "" {
-		addSpec("Processor", m, "Performance")
-	}
-	if m := displaySpecRe.FindString(combined); m != "" {
-		addSpec("Display", m, "Display")
-	}
-	if m := refreshSpecRe.FindString(combined); m != "" {
-		addSpec("Refresh Rate", m, "Display")
-	}
-	if m := cameraSpecRe.FindString(combined); m != "" {
-		addSpec("Camera System", m, "Camera")
-	}
-	if m := wifiSpecRe.FindString(combined); m != "" {
-		addSpec("Connectivity", m, "Connectivity")
-	}
-	if m := batterySpecRe.FindString(combined); m != "" {
-		addSpec("Battery Life", m, "Battery")
+		// 2. Claim-level regex extraction per source (attributing directly to `src`)
+		if m := chipSpecRe.FindString(srcText); m != "" {
+			addSpecFromSource("Processor", m, "Performance", src)
+		}
+		if m := displaySpecRe.FindString(srcText); m != "" {
+			addSpecFromSource("Display", m, "Display", src)
+		}
+		if m := refreshSpecRe.FindString(srcText); m != "" {
+			addSpecFromSource("Refresh Rate", m, "Display", src)
+		}
+		if m := cameraSpecRe.FindString(srcText); m != "" {
+			addSpecFromSource("Camera System", m, "Camera", src)
+		}
+		if m := wifiSpecRe.FindString(srcText); m != "" {
+			addSpecFromSource("Connectivity", m, "Connectivity", src)
+		}
+		if m := batterySpecRe.FindString(srcText); m != "" {
+			addSpecFromSource("Battery Life", m, "Battery", src)
+		}
 	}
 
 	var refs []models.SourceReference
 	for _, s := range matchedSources {
+		_, verType := sourceTrustTier(s)
 		refs = append(refs, models.SourceReference{
 			Title:            s.Title,
 			URL:              s.URL,
 			Domain:           s.Domain,
-			VerificationType: "Live Web Evidence",
+			VerificationType: verType,
 			VerifiedAt:       time.Now().UTC().Format("2006-01-02"),
 		})
 	}
@@ -462,7 +496,7 @@ func synthesizeRecordFromSources(target, category string, state ProductReleaseSt
 		Name:               NormalizeConsumerQuery(target),
 		Category:           cat,
 		PriceLabel:         "Check Verified Retailers",
-		VerificationStatus: "Web Evidence Verified (" + string(state) + ")",
+		VerificationStatus: primaryVerificationType + " (" + string(state) + ")",
 		Overview:           primarySrc.Snippet,
 		Specifications:     specs,
 		SourceLinks:        refs,

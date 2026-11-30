@@ -11,9 +11,11 @@ type ResolvedMerchantTarget struct {
 	RawQuery        string
 	NormalizedModel string
 	Brand           string
+	StorageVariant  string
 	Category        string
 	Market          string // "IN"
 	OfficialURL     string
+	OfficialTitle   string
 }
 
 // MerchantProvider is the common interface implemented by manufacturer, marketplace, and retailer link providers.

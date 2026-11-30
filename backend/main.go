@@ -202,9 +202,10 @@ func main() {
 	e.GET("/ai/discover/preferences", handlers.GetUserPreferences, handlers.OptionalAuth, aiLimiter)
 	e.POST("/ai/discover/refresh", handlers.RefreshDiscoverFeed, handlers.OptionalAuth, aiLimiter)
 
-	// V10.6 Where to Buy — Validated Merchant Intelligence Engine
+	// V10.6 / V10.6.1 Where to Buy — Validated Merchant Intelligence Engine
 	e.GET("/ai/merchants/offers", handlers.GetMerchantOffers, handlers.OptionalAuth, aiLimiter)
 	e.POST("/ai/merchants/offers", handlers.GetMerchantOffers, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("32K"))
+	e.POST("/ai/merchants/click", handlers.TrackMerchantClick, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("16K"))
 
 	// Start server
 	port := os.Getenv("PORT")
