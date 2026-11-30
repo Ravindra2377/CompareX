@@ -528,7 +528,7 @@ const ProductIntelligenceService = {
   /**
    * Compares 2 to 4 products dynamically and returns side-by-side matrix.
    */
-  async compareProducts(productIds = []) {
+  async compareProducts(productIds = [], providedProducts = []) {
     try {
       const resp = await fetch(`${API_URL}/ai/products/compare`, {
         method: "POST",
@@ -540,10 +540,12 @@ const ProductIntelligenceService = {
       }
     } catch {}
 
-    // Offline comparison fallback — only compare matching requested products (no arbitrary substitutions)
-    const selected = FALLBACK_PRODUCTS.filter((p) =>
-      productIds.map((id) => String(id).toLowerCase()).includes(p.id.toLowerCase())
-    );
+    // Offline / dynamic comparison fallback — use provided product records or matching catalog products
+    let selected = Array.isArray(providedProducts) && providedProducts.length >= 2
+      ? providedProducts
+      : FALLBACK_PRODUCTS.filter((p) =>
+          productIds.map((id) => String(id).toLowerCase()).includes(p.id.toLowerCase())
+        );
     if (selected.length < 2) {
       return null;
     }

@@ -53,12 +53,13 @@ const SUGGESTIONS = [
 
 const SearchScreen = ({ navigation, route }) => {
   const { themeColors, isDark } = useTheme();
-  const [query, setQuery] = useState(route?.params?.initialQuery || "");
+  const incomingParamQuery = (route?.params?.query || route?.params?.initialQuery || "").trim();
+  const [query, setQuery] = useState(incomingParamQuery);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState([]);
   const [activeComparison, setActiveComparison] = useState(null);
-  const [hasSearched, setHasSearched] = useState(false);
+  const [hasSearched, setHasSearched] = useState(Boolean(incomingParamQuery));
   const [selectedForCompare, setSelectedForCompare] = useState([]);
 
   // Audio recording & voice search state
@@ -82,15 +83,20 @@ const SearchScreen = ({ navigation, route }) => {
     });
   };
 
-  // Parse comparison intent from user query (e.g. "iPhone 16 vs Galaxy S25")
+  // Parse comparison intent from user query (e.g. "iPhone 16 vs Galaxy S25" or fused "iphone 15vs iphone 18pro")
   const parseComparisonQuery = useCallback((q) => {
-    const clean = (q || "").trim();
+    const clean = (q || "")
+      .trim()
+      .replace(/\b(\d+[a-z]*|[a-z]+\d+[a-z]*|pro|max|ultra|plus|air|mini)vs\.?(?=\s+|\b|[a-z0-9])/gi, "$1 vs ")
+      .replace(/(?<=\s+|\b)vs\.?(\d+[a-z]*|(?:iphone|ipad|macbook|galaxy|pixel|oneplus|redmi|realme|xiaomi|sony|bose|s\d+|m\d+|xm\d+)[a-z0-9]*)\b/gi, " vs $1")
+      .replace(/\s+/g, " ")
+      .trim();
     const lower = clean.toLowerCase();
     let termA = "";
     let termB = "";
 
-    if (lower.includes(" vs ")) {
-      const parts = clean.split(/ vs /i);
+    if (/\s+vs\.?\s+/i.test(clean)) {
+      const parts = clean.split(/\s+vs\.?\s+/i);
       termA = parts[0]?.trim();
       termB = parts[1]?.trim();
     } else if (lower.includes(" versus ")) {
@@ -136,7 +142,8 @@ const SearchScreen = ({ navigation, route }) => {
 
           if (combined.length >= 2) {
             const matrix = await ProductIntelligenceService.compareProducts(
-              combined.map((p) => p.id)
+              combined.map((p) => p.id),
+              combined
             );
             setActiveComparison(matrix);
             setResults(combined);
@@ -177,8 +184,15 @@ const SearchScreen = ({ navigation, route }) => {
     [query, parseComparisonQuery, selectedCategory, searchAnimation],
   );
 
-  // Dynamic discovery on category change or initial load
+  // Run search immediately when navigated to with { query } or { initialQuery },
+  // or load category catalog when browsing without a search query.
   useEffect(() => {
+    if (incomingParamQuery) {
+      setQuery(incomingParamQuery);
+      handleSearch(incomingParamQuery);
+      return;
+    }
+
     let isMounted = true;
     (async () => {
       setLoading(true);
@@ -197,14 +211,7 @@ const SearchScreen = ({ navigation, route }) => {
     return () => {
       isMounted = false;
     };
-  }, [selectedCategory]);
-
-  useEffect(() => {
-    if (route?.params?.initialQuery) {
-      setQuery(route.params.initialQuery);
-      handleSearch(route.params.initialQuery);
-    }
-  }, [route?.params?.initialQuery, handleSearch]);
+  }, [incomingParamQuery, selectedCategory]);
 
   const startRecording = async () => {
     try {
@@ -610,12 +617,40 @@ const SearchScreen = ({ navigation, route }) => {
     );
   };
 
+  const showBackButton = Boolean(
+    (navigation?.canGoBack && navigation.canGoBack()) || route?.name === "Search" || incomingParamQuery
+  );
+
+  const handleBackPress = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (navigation?.canGoBack && navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation.navigate("MainTabs");
+    }
+  };
+
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: themeColors.background }]} edges={["top"]}>
       {/* Search Header */}
       <View style={styles.header}>
         <View style={styles.titleRow}>
-          <Text style={[styles.title, { color: themeColors.textPrimary }]}>Shopping</Text>
+          <View style={styles.titleLeftGroup}>
+            {showBackButton && (
+              <TouchableOpacity
+                onPress={handleBackPress}
+                style={[
+                  styles.backBtn,
+                  { backgroundColor: themeColors.card, borderColor: themeColors.border },
+                ]}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                testID="searchBackButton"
+              >
+                <Ionicons name="arrow-back" size={18} color={themeColors.textPrimary} />
+              </TouchableOpacity>
+            )}
+            <Text style={[styles.title, { color: themeColors.textPrimary }]}>Shopping</Text>
+          </View>
           <View style={styles.intelBadge}>
             <Ionicons name="shield-checkmark-outline" size={13} color="#10B981" />
             <Text style={styles.intelBadgeText}>Independent Intelligence</Text>
@@ -756,6 +791,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: SPACING.sm,
+  },
+  titleLeftGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   title: {
     ...FONTS.h1,
