@@ -9,6 +9,7 @@ import LiquidGlass from "./LiquidGlass";
 const SearchBar = ({
   value,
   onChangeText,
+  onSubmitEditing,
   placeholder = "Search products...",
   onClear,
   onFilterPress,
@@ -61,6 +62,7 @@ const SearchBar = ({
         style={[styles.iconWrap, { backgroundColor: "transparent" }]}
         onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          if (onSubmitEditing) onSubmitEditing();
         }}
         accessibilityLabel="searchButton"
       >
@@ -70,6 +72,7 @@ const SearchBar = ({
         style={[styles.input, { color: themeColors.textPrimary }]}
         value={value}
         onChangeText={onChangeText}
+        onSubmitEditing={onSubmitEditing}
         placeholder={placeholder}
         placeholderTextColor={themeColors.textTertiary}
         returnKeyType="search"
@@ -82,17 +85,35 @@ const SearchBar = ({
         onBlur={() => setFocused(false)}
       />
       {value ? (
-        <TouchableOpacity
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            if (onClear) onClear();
-          }}
-          hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
-          style={styles.clearBtn}
-          accessibilityLabel="clearSearchButton"
-        >
-          <Ionicons name="close-circle" size={18} color={themeColors.textTertiary} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <TouchableOpacity
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              if (onClear) onClear();
+            }}
+            hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
+            style={styles.clearBtn}
+            accessibilityLabel="clearSearchButton"
+          >
+            <Ionicons name="close-circle" size={18} color={themeColors.textTertiary} />
+          </TouchableOpacity>
+          {onSubmitEditing && (
+            <TouchableOpacity
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                onSubmitEditing();
+              }}
+              hitSlop={{ top: 8, right: 8, bottom: 8, left: 8 }}
+              style={[
+                styles.submitBtn,
+                { backgroundColor: themeColors.primary || "#1F6F54" },
+              ]}
+              accessibilityLabel="submitSearchButton"
+            >
+              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+            </TouchableOpacity>
+          )}
+        </View>
       ) : null}
 
       {/* Mic button — shown when no text typed */}
@@ -166,6 +187,13 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     padding: 4,
+  },
+  submitBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
   },
   micBtn: {
     width: 32,

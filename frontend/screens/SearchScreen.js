@@ -668,9 +668,13 @@ const SearchScreen = ({ navigation, route }) => {
           onSubmitEditing={() => handleSearch(query)}
           onClear={() => {
             setQuery("");
-            setResults([]);
             setActiveComparison(null);
             setHasSearched(false);
+            ProductIntelligenceService.discoverProducts({
+              category: selectedCategory === "All" ? undefined : selectedCategory,
+            })
+              .then((prods) => setResults(prods || []))
+              .catch(() => setResults([]));
           }}
           onMicPress={handleMicPress}
           isRecording={isRecording}
