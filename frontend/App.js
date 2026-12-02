@@ -42,6 +42,7 @@ import AccountsScreen from "./screens/AccountsScreen";
 import SupportChatScreen from "./screens/SupportChatScreen";
 import TermsScreen from "./screens/TermsScreen";
 import MealPlannerScreen from "./screens/MealPlannerScreen";
+import TrueCostScreen from "./screens/TrueCostScreen";
 import InAppBrowser from "./components/InAppBrowser";
 import CustomTabBar from "./components/CustomTabBar";
 
@@ -237,6 +238,11 @@ const AppNav = () => {
                 name="MealPlanner"
                 component={MealPlannerScreen}
                 options={{ animation: "slide_from_bottom", headerShown: false }}
+              />
+              <Stack.Screen
+                name="TrueCost"
+                component={TrueCostScreen}
+                options={{ animation: "slide_from_right", headerShown: false }}
               />
               <Stack.Screen
                 name="Likes"

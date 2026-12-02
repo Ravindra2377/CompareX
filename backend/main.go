@@ -207,6 +207,10 @@ func main() {
 	e.POST("/ai/merchants/offers", handlers.GetMerchantOffers, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("32K"))
 	e.POST("/ai/merchants/click", handlers.TrackMerchantClick, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("16K"))
 
+	// V10.7 Purchase Decision Intelligence — Deterministic True Cost Engine
+	e.POST("/ai/decisions/true-cost", handlers.CalculateTrueOwnershipCost, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("32K"))
+	e.GET("/ai/decisions/true-cost/presets", handlers.GetTrueCostPresets, handlers.OptionalAuth, aiLimiter)
+
 	// Start server
 	port := os.Getenv("PORT")
 	if port == "" {

@@ -525,6 +525,90 @@ const HomeScreen = ({ navigation }) => {
               </ScrollView>
             </View>
 
+            {/* V10.7 Purchase Decision Intelligence — True Cost Shortcut */}
+            <View style={{ marginTop: 18 }}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  navigation.navigate("TrueCost", { category: "air_conditioner" });
+                }}
+                style={{
+                  borderRadius: 18,
+                  borderWidth: 1,
+                  padding: 16,
+                  backgroundColor: themeColors.card,
+                  borderColor: themeColors.line,
+                  ...SHADOWS.sm,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", flex: 1, paddingRight: 10 }}>
+                    <View
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 12,
+                        backgroundColor: `${themeColors.primary}18`,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Ionicons name="calculator-outline" size={20} color={themeColors.primary} />
+                    </View>
+                    <View style={{ marginLeft: 12, flex: 1 }}>
+                      <Text style={[FONTS.uiBodyBold, { fontSize: 15, color: themeColors.ink }]}>
+                        True Cost Intelligence
+                      </Text>
+                      <Text style={[FONTS.uiBody, { fontSize: 12, color: themeColors.inkSoft, marginTop: 2 }]}>
+                        Know what an AC or smartphone actually costs over 4–5 years
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={themeColors.inkSoft} />
+                </View>
+
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      navigation.navigate("TrueCost", { category: "air_conditioner" });
+                    }}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
+                      borderRadius: 10,
+                      backgroundColor: `${themeColors.primary}14`,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.primary }]}>
+                      AC 3-Star vs 5-Star
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      navigation.navigate("TrueCost", { category: "smartphone" });
+                    }}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
+                      borderRadius: 10,
+                      backgroundColor: `${themeColors.primary}14`,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.primary }]}>
+                      Smartphone 4-Yr Cost
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </TouchableOpacity>
+            </View>
+
             {messages.length === 0 ? (
               <>
                 <Animated.View
