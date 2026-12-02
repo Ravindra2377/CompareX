@@ -600,24 +600,32 @@ const SearchScreen = ({ navigation, route }) => {
 
     return (
       <View style={styles.emptyContainer}>
-        <Ionicons name="search-outline" size={42} color={themeColors.textTertiary} />
-        <Text style={[styles.emptyHeading, { color: themeColors.textPrimary, marginTop: 12 }]}>
-          No exact matches found
+        <Ionicons name="bag-handle-outline" size={40} color={themeColors.primary || "#1F6F54"} />
+        <Text style={[styles.emptyHeading, { color: themeColors.textPrimary, marginTop: 10 }]}>
+          Shop or research "{query}"
         </Text>
         <Text style={[styles.emptySubtitle, { color: themeColors.textSecondary }]}>
-          Ask CompareZ AI Copilot to retrieve live specifications and manufacturer research for "{query}".
+          This model isn't in the local catalog yet. Search verified retailers below or run full AI specification research.
         </Text>
         <TouchableOpacity
           style={styles.deepDiveButton}
           onPress={() => {
             navigation.navigate("AIResearch", {
-              initialQuery: `Research and summarize specifications for ${query}`,
+              initialQuery: query,
             });
           }}
         >
           <Text style={styles.deepDiveText}>Research "{query}" with AI</Text>
           <Ionicons name="sparkles" size={16} color="#FFFFFF" />
         </TouchableOpacity>
+
+        <View style={{ width: "100%", maxWidth: 560, marginTop: 16 }}>
+          <WhereToBuy
+            query={query}
+            category={selectedCategory !== "All" ? selectedCategory : ""}
+            surface="shopping_search_empty"
+          />
+        </View>
       </View>
     );
   };
