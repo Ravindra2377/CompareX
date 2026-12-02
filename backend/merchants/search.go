@@ -67,6 +67,20 @@ var officialManufacturers = map[string]manufacturerEntry{
 			return "https://www.boseindia.com/"
 		},
 	},
+	"jbl": {
+		Brand:  "JBL",
+		Domain: "in.jbl.com",
+		BuildStore: func(model string) string {
+			return "https://in.jbl.com/"
+		},
+	},
+	"boat": {
+		Brand:  "boAt",
+		Domain: "boat-lifestyle.com",
+		BuildStore: func(model string) string {
+			return "https://www.boat-lifestyle.com/"
+		},
+	},
 	"sennheiser": {
 		Brand:  "Sennheiser",
 		Domain: "sennheiser-hearing.com",
@@ -369,6 +383,10 @@ func inferBrandAndManufacturer(model, explicitBrand string) (string, *manufactur
 		{"quietcomfort", "bose"},
 		{"qc ultra", "bose"},
 		{"bose", "bose"},
+		{"jbl", "jbl"},
+		{"c150si", "jbl"},
+		{"boat", "boat"},
+		{"airdopes", "boat"},
 		{"momentum", "sennheiser"},
 		{"sennheiser", "sennheiser"},
 		{"oneplus", "oneplus"},

@@ -191,7 +191,7 @@ func BuildEntityReleaseStateContext(entities []EntityEvidence) string {
 		case ReleaseStateRumoured:
 			sb.WriteString(fmt.Sprintf("- %s: Release State = Rumoured (%d retrieved web source(s)). Clearly label all details for this model as unconfirmed rumours.\n", e.Target, e.WebMentions))
 		default:
-			sb.WriteString(fmt.Sprintf("- %s: Release State = Unknown (0 verified sources or catalog records found). Explicitly state that current specifications and release status for %s could not be verified. Do NOT guess or fabricate specifications for %s.\n", e.Target, e.Target, e.Target))
+			sb.WriteString(fmt.Sprintf("- %s: Live web search returned 0 sources (search coverage may be incomplete for this model). If %s is a well-established, widely released product you know reliably, provide its accurate core specifications and helpful comparison guidance while noting that live pricing/availability were not fetched. Only state that specifications cannot be confirmed if %s is a newly released/upcoming generation or genuinely unknown to you. Never claim an established real product does not exist.\n", e.Target, e.Target, e.Target))
 		}
 	}
 	sb.WriteString("\n")

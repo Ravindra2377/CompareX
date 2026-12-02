@@ -35,31 +35,39 @@ type UnderstoodQuery struct {
 }
 
 var (
-	// Query normalisation patterns for fused user typing (e.g. "iphone 15vs iphone 18pro", "15vs18pro", "s24ultra", "macbook m3vs m4")
-	fusedBrandModelRe = regexp.MustCompile(`(?i)\b(iphone|ipad|airpods|macbook|apple\s*watch|galaxy|pixel|oneplus|redmi|realme|xiaomi|thinkpad|zenbook|xps|surface|wh-?1000|wf-?1000|qc)(\d+[a-z]*|m\d+|s\d+|xm\d+)\b`)
+	// Query normalisation patterns for fused user typing (e.g. "iphone 15vs iphone 18pro", "15vs18pro", "s24ultra", "jblc150si", "macbook m3vs m4")
+	fusedBrandModelRe = regexp.MustCompile(`(?i)\b(iphone|ipad|airpods|earpods|macbook|apple\s*watch|galaxy|pixel|oneplus|redmi|realme|xiaomi|thinkpad|zenbook|xps|surface|wh-?1000|wf-?1000|qc|jbl|boat|sony|bose|sennheiser|anker|marshall|nothing|poco|iqoo|vivo|oppo|moto)([a-z]{0,2}\d+[a-z0-9]*|m\d+|s\d+|xm\d+)\b`)
 	fusedVsLeftRe     = regexp.MustCompile(`(?i)\b(\d+[a-z]*|[a-z]+\d+[a-z]*|pro|max|ultra|plus|air|mini)vs\.?(\s+|\b|[a-z0-9])`)
-	fusedVsRightRe    = regexp.MustCompile(`(?i)(\s+|\b)vs\.?(\d+[a-z]*|(?:iphone|ipad|macbook|galaxy|pixel|oneplus|redmi|realme|xiaomi|sony|bose|s\d+|m\d+|xm\d+)[a-z0-9]*)\b`)
+	fusedVsRightRe    = regexp.MustCompile(`(?i)(\s+|\b)vs\.?(\d+[a-z]*|(?:iphone|ipad|macbook|galaxy|pixel|oneplus|redmi|realme|xiaomi|sony|bose|jbl|boat|apple|s\d+|m\d+|xm\d+)[a-z0-9]*)\b`)
 	fusedProMaxRe     = regexp.MustCompile(`(?i)\b(\d+)\s*pro\s*max\b`)
 	fusedTierSuffixRe = regexp.MustCompile(`(?i)\b([a-z]{0,3}\d+)(pro|max|ultra|plus|mini|air|fe|lite)\b`)
 	fusedProThenMaxRe = regexp.MustCompile(`(?i)\b(pro)(max)\b`)
 
 	canonicalTokenMap = map[string]string{
-		"iphone":   "iPhone",
-		"ipad":     "iPad",
-		"airpods":  "AirPods",
-		"macbook":  "MacBook",
-		"oneplus":  "OnePlus",
-		"thinkpad": "ThinkPad",
-		"zenbook":  "ZenBook",
-		"galaxy":   "Galaxy",
-		"pixel":    "Pixel",
-		"pro":      "Pro",
-		"max":      "Max",
-		"ultra":    "Ultra",
-		"plus":     "Plus",
-		"mini":     "Mini",
+		"iphone":     "iPhone",
+		"ipad":       "iPad",
+		"airpods":    "AirPods",
+		"earpods":    "EarPods",
+		"macbook":    "MacBook",
+		"oneplus":    "OnePlus",
+		"thinkpad":   "ThinkPad",
+		"zenbook":    "ZenBook",
+		"galaxy":     "Galaxy",
+		"pixel":      "Pixel",
+		"jbl":        "JBL",
+		"boat":       "boAt",
+		"sony":       "Sony",
+		"bose":       "Bose",
+		"sennheiser": "Sennheiser",
+		"apple":      "Apple",
+		"samsung":    "Samsung",
+		"pro":        "Pro",
+		"max":        "Max",
+		"ultra":      "Ultra",
+		"plus":       "Plus",
+		"mini":       "Mini",
 	}
-	alphaNumTokenRe = regexp.MustCompile(`(?i)^([a-z]{1,2})(\d+)$`)
+	alphaNumTokenRe = regexp.MustCompile(`(?i)^([a-z]{1,2}\d+[a-z]{0,3})$`)
 
 	techSignals   = regexp.MustCompile(`(?i)\b(python|golang|java|javascript|typescript|react|vue|angular|node|c\+\+|rust|swift|kotlin|sql|nosql|mongodb|postgres|docker|kubernetes|linux|git|rest|graphql|html|css|inheritance|compiler|algorithm)\b`)
 	healthSignals = regexp.MustCompile(`(?i)\b(is\s+\w+\s+(healthy|good\s+for|bad\s+for|safe)|health\s+benefits|side\s+effects|calories|protein\s+in|vitamins?\s+in|cure|symptoms?)\b`)
@@ -80,7 +88,7 @@ var (
 	discoverySignals  = regexp.MustCompile(`(?i)\b(best|top|recommend|suggest|guide|looking\s+for|find\s+me|which\s+(?:brand|model)|review|choose|rated|finding|ultrabook|budget)\b`)
 	visionSignals     = regexp.MustCompile(`(?i)\b(barcode|photo|image|screenshot|scan|camera|photograph)\b`)
 
-	commercialSignals = regexp.MustCompile(`(?i)\b(iphone|apple\s+watch|airpods|ipad|samsung|galaxy|pixel|apple|sony|bose|sennheiser|dell|hp|lenovo|macbook|asus|acer|oneplus|realme|redmi|xiaomi|nandini|amul|fortune|saffola|aashirvaad|milk|curd|paneer|ghee|butter|cheese|bread|eggs|oil|atta|rice|dal|sugar|tea|coffee|laptop|smartphone|phone|headphones|earbuds|watch|smartwatch|tv|television|fridge|refrigerator|washing\s+machine|ac|air\s+conditioner|price|prices|buy|cost|cheap|cheapest|discount|discounts|offer|offers|deal|deals|under|rs|inr|₹|mrp|msrp|best|flagship|s\d{2}\b|m[1-5]\b|xm[3-6]\b)\b`)
+	commercialSignals = regexp.MustCompile(`(?i)\b(iphone|apple\s+watch|airpods|earpods|earphones|ipad|samsung|galaxy|pixel|apple|sony|bose|jbl|boat|marshall|anker|soundcore|nothing|poco|iqoo|vivo|oppo|moto|motorola|sennheiser|dell|hp|lenovo|macbook|asus|acer|oneplus|realme|redmi|xiaomi|nandini|amul|fortune|saffola|aashirvaad|milk|curd|paneer|ghee|butter|cheese|bread|eggs|oil|atta|rice|dal|sugar|tea|coffee|laptop|smartphone|phone|headphones|earbuds|watch|smartwatch|tv|television|fridge|refrigerator|washing\s+machine|ac|air\s+conditioner|price|prices|buy|cost|cheap|cheapest|discount|discounts|offer|offers|deal|deals|under|rs|inr|₹|mrp|msrp|best|flagship|s\d{2}\b|m[1-5]\b|xm[3-6]\b)\b`)
 
 	budgetPatternUnder = regexp.MustCompile(`(?i)(?:under|below|less\s+than|budget(?:\s+of)?)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?`)
 	budgetPatternRange = regexp.MustCompile(`(?i)(?:between|from)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?\s*(?:to|and|–|-)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|thousands?|k|l)?`)
@@ -91,7 +99,7 @@ var (
 	}{
 		{
 			Category: "Headphones",
-			Pattern:  regexp.MustCompile(`(?i)(?:headphone|headphones|earbuds|earphones|audio|anc|xm[345]|wh-1000xm|wf-1000xm|quietcomfort|airpods|buds)`),
+			Pattern:  regexp.MustCompile(`(?i)(?:headphone|headphones|earbuds|earphones|earpods|audio|anc|xm[345]|wh-1000xm|wf-1000xm|quietcomfort|airpods|buds|jbl|boat)`),
 		},
 		{
 			Category: "Smartphones",

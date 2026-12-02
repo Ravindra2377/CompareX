@@ -7,6 +7,9 @@ const ALLOWED_MERCHANT_DOMAINS = [
   "sony.com",
   "boseindia.com",
   "bose.com",
+  "jbl.com",
+  "in.jbl.com",
+  "boat-lifestyle.com",
   "sennheiser-hearing.com",
   "oneplus.in",
   "oneplus.com",
@@ -74,6 +77,18 @@ const MANUFACTURERS = [
     brand: "Bose",
     domain: "boseindia.com",
     buildUrl: () => "https://www.boseindia.com/",
+  },
+  {
+    keywords: ["jbl", "c150si", "tune", "wave"],
+    brand: "JBL",
+    domain: "in.jbl.com",
+    buildUrl: () => "https://in.jbl.com/",
+  },
+  {
+    keywords: ["boat", "airdopes", "rockerz", "bassheads"],
+    brand: "boAt",
+    domain: "boat-lifestyle.com",
+    buildUrl: () => "https://www.boat-lifestyle.com/",
   },
   {
     keywords: ["momentum", "sennheiser"],

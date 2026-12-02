@@ -54,6 +54,37 @@ func extractModelTokens(s string) []string {
 	return tokens
 }
 
+func inferProductType(text string) string {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	switch {
+	case strings.Contains(lower, "earphone") || strings.Contains(lower, "earpod") ||
+		strings.Contains(lower, "earbud") || strings.Contains(lower, "headphone") ||
+		strings.Contains(lower, "airpod") || strings.Contains(lower, "headset") ||
+		strings.Contains(lower, "audio") || strings.Contains(lower, "buds") ||
+		strings.Contains(lower, "speaker"):
+		return "audio"
+	case strings.Contains(lower, "laptop") || strings.Contains(lower, "macbook") ||
+		strings.Contains(lower, "thinkpad") || strings.Contains(lower, "zenbook") ||
+		strings.Contains(lower, "ultrabook") || strings.Contains(lower, "notebook"):
+		return "laptop"
+	case strings.Contains(lower, "smartwatch") || strings.Contains(lower, "apple watch") ||
+		strings.Contains(lower, "galaxy watch"):
+		return "watch"
+	case strings.Contains(lower, "ipad") || strings.Contains(lower, "tablet"):
+		return "tablet"
+	case strings.Contains(lower, "iphone") || strings.Contains(lower, "smartphone") ||
+		strings.Contains(lower, "mobile") || strings.Contains(lower, "galaxy s") ||
+		strings.Contains(lower, "pixel"):
+		return "smartphone"
+	case strings.Contains(lower, "milk") || strings.Contains(lower, "oil") ||
+		strings.Contains(lower, "quinoa") || strings.Contains(lower, "grocery") ||
+		strings.Contains(lower, "nutrition") || strings.Contains(lower, "food"):
+		return "food"
+	default:
+		return ""
+	}
+}
+
 // findBestCatalogMatch locates the most exact catalog record for a given target entity.
 func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRecord, budgetMax float64) *models.ProductIntelligenceRecord {
 	targetLower := strings.ToLower(strings.TrimSpace(target))
@@ -65,15 +96,22 @@ func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRec
 	bestScore := 0.0
 
 	targetTokens := extractModelTokens(targetLower)
+	targetType := inferProductType(targetLower)
 
 	for i := range catalog {
 		p := &catalog[i]
 		score := 0.0
 		prodNameLower := strings.ToLower(p.Name)
 		prodIDLower := strings.ToLower(p.ID)
+		prodType := inferProductType(p.Category + " " + p.Name)
 
 		// 0. Budget filter: If user specified budgetMax, reject items exceeding it
 		if budgetMax > 0 && p.BenchmarkPrice > budgetMax {
+			continue
+		}
+
+		// 0.5 Cross-category product-type exclusion (e.g., "apple earphones" must NEVER match "Apple iPhone 16")
+		if targetType != "" && prodType != "" && targetType != prodType {
 			continue
 		}
 
@@ -149,14 +187,26 @@ func findBestCatalogMatch(target string, catalog []models.ProductIntelligenceRec
 			score += 70
 		}
 
-		// 6. Token overlap
+		// 6. Token overlap (require non-brand token overlap when target has multiple tokens so bare brand names don't false-match)
 		tokens := strings.Fields(targetLower)
+		nonBrandMatches := 0
+		nonBrandTotal := 0
 		for _, t := range tokens {
 			if len(t) > 1 {
+				isBrand := brandLower != "" && t == brandLower
+				if !isBrand {
+					nonBrandTotal++
+				}
 				if strings.Contains(prodNameLower, t) {
 					score += 15
+					if !isBrand {
+						nonBrandMatches++
+					}
 				}
 			}
+		}
+		if nonBrandTotal > 0 && nonBrandMatches == 0 && score < 100 {
+			continue
 		}
 
 		if score > bestScore {

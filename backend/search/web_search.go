@@ -53,12 +53,22 @@ func SearchWeb(ctx context.Context, query string, maxResults int) ([]models.Sour
 	var sources []models.Source
 	var err error
 
-	// 1. Try Serper API if key is provided in environment
-	if serperKey := os.Getenv("SERPER_API_KEY"); serperKey != "" {
+	// 1. Try authorized search APIs if configured (Serper -> Tavily -> Brave)
+	if serperKey := strings.TrimSpace(os.Getenv("SERPER_API_KEY")); serperKey != "" {
 		sources, err = searchSerper(ctx, cleanQuery, serperKey, maxResults)
 	}
+	if len(sources) == 0 {
+		if tavilyKey := strings.TrimSpace(os.Getenv("TAVILY_API_KEY")); tavilyKey != "" {
+			sources, err = searchTavily(ctx, cleanQuery, tavilyKey, maxResults)
+		}
+	}
+	if len(sources) == 0 {
+		if braveKey := strings.TrimSpace(os.Getenv("BRAVE_SEARCH_API_KEY")); braveKey != "" {
+			sources, err = searchBrave(ctx, cleanQuery, braveKey, maxResults)
+		}
+	}
 
-	// 2. Query DuckDuckGo Lite search if Serper not configured or returned empty
+	// 2. Query DuckDuckGo Lite search if no API key configured or returned empty
 	if len(sources) == 0 {
 		sources, err = searchDuckDuckGoLite(ctx, cleanQuery, maxResults)
 	}
@@ -235,6 +245,113 @@ func searchSerper(ctx context.Context, query string, apiKey string, maxResults i
 		})
 	}
 
+	return sources, nil
+}
+
+type tavilySearchResponse struct {
+	Results []struct {
+		Title   string `json:"title"`
+		URL     string `json:"url"`
+		Content string `json:"content"`
+	} `json:"results"`
+}
+
+func searchTavily(ctx context.Context, query, apiKey string, maxResults int) ([]models.Source, error) {
+	payload := map[string]interface{}{
+		"api_key":     apiKey,
+		"query":       query,
+		"max_results": maxResults,
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.tavily.com/search", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := webHTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil
+	}
+	var tvResp tavilySearchResponse
+	if err := json.NewDecoder(resp.Body).Decode(&tvResp); err != nil {
+		return nil, err
+	}
+	sources := make([]models.Source, 0, len(tvResp.Results))
+	for _, item := range tvResp.Results {
+		if len(sources) >= maxResults {
+			break
+		}
+		parsedURL, err := url.Parse(item.URL)
+		domain := ""
+		if err == nil {
+			domain = strings.TrimPrefix(parsedURL.Host, "www.")
+		}
+		sources = append(sources, models.Source{
+			Number:  len(sources) + 1,
+			Title:   SanitizePromptInjection(strings.TrimSpace(item.Title)),
+			URL:     item.URL,
+			Domain:  domain,
+			Snippet: SanitizePromptInjection(strings.TrimSpace(item.Content)),
+		})
+	}
+	return sources, nil
+}
+
+type braveSearchResponse struct {
+	Web struct {
+		Results []struct {
+			Title       string `json:"title"`
+			URL         string `json:"url"`
+			Description string `json:"description"`
+		} `json:"results"`
+	} `json:"web"`
+}
+
+func searchBrave(ctx context.Context, query, apiKey string, maxResults int) ([]models.Source, error) {
+	endpoint := fmt.Sprintf("https://api.search.brave.com/res/v1/web/search?q=%s&count=%d&country=IN", url.QueryEscape(query), maxResults)
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Subscription-Token", apiKey)
+	resp, err := webHTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil
+	}
+	var bResp braveSearchResponse
+	if err := json.NewDecoder(resp.Body).Decode(&bResp); err != nil {
+		return nil, err
+	}
+	sources := make([]models.Source, 0, len(bResp.Web.Results))
+	for _, item := range bResp.Web.Results {
+		if len(sources) >= maxResults {
+			break
+		}
+		parsedURL, err := url.Parse(item.URL)
+		domain := ""
+		if err == nil {
+			domain = strings.TrimPrefix(parsedURL.Host, "www.")
+		}
+		sources = append(sources, models.Source{
+			Number:  len(sources) + 1,
+			Title:   SanitizePromptInjection(strings.TrimSpace(item.Title)),
+			URL:     item.URL,
+			Domain:  domain,
+			Snippet: SanitizePromptInjection(strings.TrimSpace(item.Description)),
+		})
+	}
 	return sources, nil
 }
 

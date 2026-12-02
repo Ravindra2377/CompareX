@@ -211,3 +211,25 @@ func TestV10_5_1_RegressionQueries(t *testing.T) {
 		assert.Equal(t, tc.expectSearch, requiresSearch, "Search requirement mismatch for %q (intent=%s)", tc.query, uq.Intent)
 	}
 }
+
+func TestAudioComparison_JBLC150SI_Vs_AppleEarphones_NoCrossCategoryFalseMatch(t *testing.T) {
+	uq := AnalyzeQuery("Jblc150si vs apple earphones", "all")
+	assert.Equal(t, "JBL C150SI vs Apple earphones", uq.NormalizedQuery)
+	assert.True(t, uq.IsCommercial)
+	assert.True(t, uq.IsComparison)
+	assert.Equal(t, "Headphones", uq.Category)
+	assert.Len(t, uq.ComparisonTargets, 2)
+	assert.Equal(t, "JBL C150SI", uq.ComparisonTargets[0])
+	assert.Equal(t, "Apple earphones", uq.ComparisonTargets[1])
+
+	// "Apple earphones" must NEVER falsely match "Apple iPhone 16 (128GB)" from the seed catalog
+	res := ResolveProducts(uq)
+	for _, p := range res.Products {
+		assert.NotContains(t, p.ID, "iphone", "Audio query 'apple earphones' must never match an iPhone catalog record")
+	}
+
+	// When live web search returns 0 results, temporal prompt must NOT tell the LLM to deny the product's existence
+	ev := AssessEntityEvidence(uq, res, SearchResult{Status: "empty"})
+	ctxStr := BuildEntityReleaseStateContext(ev)
+	assert.Contains(t, ctxStr, "Never claim an established real product does not exist")
+}
