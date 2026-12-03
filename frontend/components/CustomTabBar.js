@@ -75,64 +75,64 @@ const CustomTabBar = ({ state, descriptors, navigation }) => {
       };
 
       return (
-        PanResponder.create({
-          onMoveShouldSetPanResponder: (_, gesture) =>
-            wantsHorizontalSwipe(gesture),
-          onMoveShouldSetPanResponderCapture: (_, gesture) =>
-            wantsHorizontalSwipe(gesture),
-          onPanResponderGrant: () => {
-            swipeInProgress.current = true;
-          },
-          onPanResponderMove: (_, gesture) => {
-            if (!tabWidth) return;
-            const minimum = horizontalInset;
-            const maximum =
-              horizontalInset + (state.routes.length - 1) * tabWidth;
-            const current = horizontalInset + state.index * tabWidth;
-            setLensOffset(
-              Math.min(Math.max(current + gesture.dx, minimum), maximum),
-            );
-          },
-          onPanResponderRelease: (_, gesture) => {
-            const currentPosition = horizontalInset + state.index * tabWidth;
-            const releasedPosition = currentPosition + gesture.dx;
-            let nextIndex = Math.round(
-              (releasedPosition - horizontalInset) / tabWidth,
-            );
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          wantsHorizontalSwipe(gesture),
+        onMoveShouldSetPanResponderCapture: (_, gesture) =>
+          wantsHorizontalSwipe(gesture),
+        onPanResponderGrant: () => {
+          swipeInProgress.current = true;
+        },
+        onPanResponderMove: (_, gesture) => {
+          if (!tabWidth) return;
+          const minimum = horizontalInset;
+          const maximum =
+            horizontalInset + (state.routes.length - 1) * tabWidth;
+          const current = horizontalInset + state.index * tabWidth;
+          setLensOffset(
+            Math.min(Math.max(current + gesture.dx, minimum), maximum),
+          );
+        },
+        onPanResponderRelease: (_, gesture) => {
+          const currentPosition = horizontalInset + state.index * tabWidth;
+          const releasedPosition = currentPosition + gesture.dx;
+          let nextIndex = Math.round(
+            (releasedPosition - horizontalInset) / tabWidth,
+          );
+          nextIndex = Math.min(
+            Math.max(nextIndex, 0),
+            state.routes.length - 1,
+          );
+
+          // A deliberate short flick should still advance one tab even when
+          // the finger did not cross the next lens midpoint.
+          if (
+            nextIndex === state.index &&
+            (Math.abs(gesture.dx) > 16 || Math.abs(gesture.vx) > 0.35)
+          ) {
             nextIndex = Math.min(
-              Math.max(nextIndex, 0),
+              Math.max(state.index + (gesture.dx < 0 ? 1 : -1), 0),
               state.routes.length - 1,
             );
+          }
 
-            // A deliberate short flick should still advance one tab even when
-            // the finger did not cross the next lens midpoint.
-            if (
-              nextIndex === state.index &&
-              (Math.abs(gesture.dx) > 16 || Math.abs(gesture.vx) > 0.35)
-            ) {
-              nextIndex = Math.min(
-                Math.max(state.index + (gesture.dx < 0 ? 1 : -1), 0),
-                state.routes.length - 1,
-              );
-            }
-
-            if (nextIndex === state.index) {
-              moveLensTo(state.index);
-              finishSwipe();
-              return;
-            }
-
-            const route = state.routes[nextIndex];
-            moveLensTo(nextIndex);
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            navigation.dispatch(TabActions.jumpTo(route.name));
-            finishSwipe();
-          },
-          onPanResponderTerminate: () => {
+          if (nextIndex === state.index) {
             moveLensTo(state.index);
             finishSwipe();
-          },
-        })
+            return;
+          }
+
+          const route = state.routes[nextIndex];
+          moveLensTo(nextIndex);
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          navigation.dispatch(TabActions.jumpTo(route.name));
+          finishSwipe();
+        },
+        onPanResponderTerminate: () => {
+          moveLensTo(state.index);
+          finishSwipe();
+        },
+      })
       );
     },
     [navigation, reduceMotion, state.index, state.routes, tabWidth],
