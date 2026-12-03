@@ -20,7 +20,7 @@ export default function BrandHeader({
   let navigation = null;
   try {
     navigation = useNavigation();
-  } catch {}
+  } catch { }
 
   const handleProfile = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

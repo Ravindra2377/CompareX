@@ -34,7 +34,7 @@ async function getUserPreferencesContext() {
         return prefs;
       }
     }
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -93,7 +93,7 @@ function formatResearchData(data, query, context, isCommercial) {
             p.url ||
             `https://www.google.com/search?q=${encodeURIComponent(query)}`,
         }));
-      } catch (parseErr) {}
+      } catch (parseErr) { }
     }
     if (platforms.length > 0) {
       comparisonData.push({
@@ -273,11 +273,10 @@ Return JSON only:
       const requestedPlatforms = (
         screenContext.requestedPlatforms || []
       ).join(", ");
-      contextBlock = `The user is on the Home screen.${
-        requestedPlatforms
-          ? ` They explicitly requested results only from: ${requestedPlatforms}.`
-          : ""
-      }`;
+      contextBlock = `The user is on the Home screen.${requestedPlatforms
+        ? ` They explicitly requested results only from: ${requestedPlatforms}.`
+        : ""
+        }`;
     }
 
     const userPrefs = await getUserPreferencesContext();
@@ -497,7 +496,7 @@ RULES:
             parsedDoneResult = formatResearchData(parsed, query, context, isCommercial);
             if (onDone) onDone(parsedDoneResult);
           }
-        } catch {}
+        } catch { }
       };
 
       const processRawEventBlock = (rawEvent) => {
