@@ -75,64 +75,64 @@ const CustomTabBar = ({ state, descriptors, navigation }) => {
       };
 
       return (
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          wantsHorizontalSwipe(gesture),
-        onMoveShouldSetPanResponderCapture: (_, gesture) =>
-          wantsHorizontalSwipe(gesture),
-        onPanResponderGrant: () => {
-          swipeInProgress.current = true;
-        },
-        onPanResponderMove: (_, gesture) => {
-          if (!tabWidth) return;
-          const minimum = horizontalInset;
-          const maximum =
-            horizontalInset + (state.routes.length - 1) * tabWidth;
-          const current = horizontalInset + state.index * tabWidth;
-          setLensOffset(
-            Math.min(Math.max(current + gesture.dx, minimum), maximum),
-          );
-        },
-        onPanResponderRelease: (_, gesture) => {
-          const currentPosition = horizontalInset + state.index * tabWidth;
-          const releasedPosition = currentPosition + gesture.dx;
-          let nextIndex = Math.round(
-            (releasedPosition - horizontalInset) / tabWidth,
-          );
-          nextIndex = Math.min(
-            Math.max(nextIndex, 0),
-            state.routes.length - 1,
-          );
-
-          // A deliberate short flick should still advance one tab even when
-          // the finger did not cross the next lens midpoint.
-          if (
-            nextIndex === state.index &&
-            (Math.abs(gesture.dx) > 16 || Math.abs(gesture.vx) > 0.35)
-          ) {
+        PanResponder.create({
+          onMoveShouldSetPanResponder: (_, gesture) =>
+            wantsHorizontalSwipe(gesture),
+          onMoveShouldSetPanResponderCapture: (_, gesture) =>
+            wantsHorizontalSwipe(gesture),
+          onPanResponderGrant: () => {
+            swipeInProgress.current = true;
+          },
+          onPanResponderMove: (_, gesture) => {
+            if (!tabWidth) return;
+            const minimum = horizontalInset;
+            const maximum =
+              horizontalInset + (state.routes.length - 1) * tabWidth;
+            const current = horizontalInset + state.index * tabWidth;
+            setLensOffset(
+              Math.min(Math.max(current + gesture.dx, minimum), maximum),
+            );
+          },
+          onPanResponderRelease: (_, gesture) => {
+            const currentPosition = horizontalInset + state.index * tabWidth;
+            const releasedPosition = currentPosition + gesture.dx;
+            let nextIndex = Math.round(
+              (releasedPosition - horizontalInset) / tabWidth,
+            );
             nextIndex = Math.min(
-              Math.max(state.index + (gesture.dx < 0 ? 1 : -1), 0),
+              Math.max(nextIndex, 0),
               state.routes.length - 1,
             );
-          }
 
-          if (nextIndex === state.index) {
+            // A deliberate short flick should still advance one tab even when
+            // the finger did not cross the next lens midpoint.
+            if (
+              nextIndex === state.index &&
+              (Math.abs(gesture.dx) > 16 || Math.abs(gesture.vx) > 0.35)
+            ) {
+              nextIndex = Math.min(
+                Math.max(state.index + (gesture.dx < 0 ? 1 : -1), 0),
+                state.routes.length - 1,
+              );
+            }
+
+            if (nextIndex === state.index) {
+              moveLensTo(state.index);
+              finishSwipe();
+              return;
+            }
+
+            const route = state.routes[nextIndex];
+            moveLensTo(nextIndex);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            navigation.dispatch(TabActions.jumpTo(route.name));
+            finishSwipe();
+          },
+          onPanResponderTerminate: () => {
             moveLensTo(state.index);
             finishSwipe();
-            return;
-          }
-
-          const route = state.routes[nextIndex];
-          moveLensTo(nextIndex);
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          navigation.dispatch(TabActions.jumpTo(route.name));
-          finishSwipe();
-        },
-        onPanResponderTerminate: () => {
-          moveLensTo(state.index);
-          finishSwipe();
-        },
-      })
+          },
+        })
       );
     },
     [navigation, reduceMotion, state.index, state.routes, tabWidth],
@@ -172,15 +172,11 @@ const CustomTabBar = ({ state, descriptors, navigation }) => {
             const isFocused = state.index === index;
             const animatedScale = scaleAnims[index];
             const accessibilityLabel =
-              route.name === "MealPlanner"
-                ? "Meal Cart"
-                : route.name === "Likes"
-                  ? "Wishlist"
-                  : route.name === "Research"
-                    ? "AI Research"
-                    : route.name === "Shopping"
-                      ? "Shopping"
-                      : route.name;
+              route.name === "Compare" || route.name === "Shopping"
+                ? "Compare"
+                : route.name === "Library"
+                  ? "Library"
+                  : route.name;
 
             const onPress = () => {
               if (swipeInProgress.current) return;
@@ -224,33 +220,16 @@ const CustomTabBar = ({ state, descriptors, navigation }) => {
                     ? "comparez-home-active"
                     : "comparez-home";
                   break;
-                case "Discover":
-                  iconName = isFocused ? "compass" : "compass-outline";
-                  break;
+                case "Compare":
                 case "Shopping":
                 case "Search":
-                  iconName = isFocused ? "cart" : "cart-outline";
-                  break;
-                case "Research":
-                  iconName = isFocused ? "chatbubbles" : "chatbubbles-outline";
+                  iconName = isFocused ? "git-compare" : "git-compare-outline";
                   break;
                 case "Library":
                   iconName = isFocused ? "library" : "library-outline";
                   break;
-                case "MealPlanner":
-                  iconName = "comparez-meal-cart";
-                  break;
-                case "Search":
-                  iconName = "comparez-search";
-                  break;
-                case "Deals":
-                  iconName = isFocused ? "pricetags" : "pricetags-outline";
-                  break;
-                case "Likes":
-                  iconName = "comparez-wishlist";
-                  break;
-                case "Profile":
-                  iconName = isFocused ? "person" : "person-outline";
+                default:
+                  iconName = isFocused ? "ellipse" : "ellipse-outline";
                   break;
               }
 

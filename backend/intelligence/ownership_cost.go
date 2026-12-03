@@ -66,11 +66,11 @@ func CalculateOwnershipCost(cat models.OwnershipCostCategory, years int, globalR
 		if years <= 0 {
 			years = defaultACYears
 		}
-		rate := input.ElectricityRatePerKwh
+		rate := globalRate
 		rateAssumed := false
 		if rate <= 0 {
-			if globalRate > 0 {
-				rate = globalRate
+			if input.ElectricityRatePerKwh > 0 {
+				rate = input.ElectricityRatePerKwh
 			} else {
 				rate = defaultElectricityRateINR
 				rateAssumed = true
@@ -360,7 +360,6 @@ func DefaultTrueCostPresets() []models.TrueCostPreset {
 				Variant:               "3 Star · Illustrative",
 				PurchasePrice:         30000,
 				AnnualKwh:             1000,
-				ElectricityRatePerKwh: 8,
 				InstallationCost:      ptrFloat(2000),
 				AnnualMaintenanceCost: ptrFloat(1000),
 			},
@@ -370,7 +369,6 @@ func DefaultTrueCostPresets() []models.TrueCostPreset {
 				Variant:               "5 Star · Illustrative",
 				PurchasePrice:         38000,
 				AnnualKwh:             700,
-				ElectricityRatePerKwh: 8,
 				InstallationCost:      ptrFloat(2000),
 				AnnualMaintenanceCost: ptrFloat(1000),
 			},

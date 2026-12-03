@@ -483,18 +483,18 @@ func DiscoverMerchantOffers(ctx context.Context, req models.WhereToBuyRequest) m
 		listingVerified := false
 		verifiedAt := ""
 
-		// Upgrade to "View product" ONLY if an official product URL and title pass strict variant & direct URL verification
+		// Upgrade to "View product" ONLY if an official product URL and title pass strict hostname, variant & direct URL verification
 		if vl, ok := verifiedByMerchant["manufacturer"]; ok &&
-			strings.Contains(strings.ToLower(vl.URL), strings.ToLower(mfg.Domain)) {
+			URLMatchesDomain(vl.URL, mfg.Domain) {
 			mfgURL = vl.URL
 			linkType = "verified_product"
 			actionLabel = "View product"
 			listingVerified = true
 			verifiedAt = nowISO
 		} else if target.OfficialURL != "" &&
-			ValidateListingIdentity(searchModel, firstNonEmpty(target.OfficialTitle, searchModel), target.OfficialURL, mfg.Domain) &&
-			strings.Contains(strings.ToLower(target.OfficialURL), strings.ToLower(mfg.Domain)) &&
-			target.OfficialTitle != "" {
+			target.OfficialTitle != "" &&
+			URLMatchesDomain(target.OfficialURL, mfg.Domain) &&
+			ValidateListingIdentity(searchModel, firstNonEmpty(target.OfficialTitle, searchModel), target.OfficialURL, mfg.Domain) {
 			mfgURL = target.OfficialURL
 			linkType = "verified_product"
 			actionLabel = "View product"
@@ -532,9 +532,9 @@ func DiscoverMerchantOffers(ctx context.Context, req models.WhereToBuyRequest) m
 			continue
 		}
 
-		// Upgrade to verified product listing ONLY if an authorized candidate listing passed ValidateListingIdentity
+		// Upgrade to verified product listing ONLY if an authorized candidate listing passed ValidateListingIdentity and strict hostname match
 		if vl, hasVL := verifiedByMerchant[strings.ToLower(offer.MerchantID)]; hasVL &&
-			strings.Contains(strings.ToLower(vl.URL), strings.ToLower(offer.Domain)) {
+			URLMatchesDomain(vl.URL, offer.Domain) {
 			finalURL, isAff, affNet := WrapAffiliateURL(vl.URL, offer.MerchantID)
 			offer.URL = finalURL
 			offer.ExactVariant = strings.TrimSpace(vl.Title)

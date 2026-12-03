@@ -43,8 +43,7 @@ func main() {
 	// Initialize Database
 	database.Connect()
 
-	// Keep live Discover headlines fresh in the background (never blocks requests).
-	handlers.StartLiveDiscoverWorker()
+	// V10.7.1: Discover RSS background news worker retired (CompareZ is a purchase decision platform, not a news aggregator).
 
 	// Initialize Meilisearch
 	search.Connect()
@@ -144,30 +143,11 @@ func main() {
 
 	protected := e.Group("", handlers.RequireAuth, apiLimiter)
 
-	// Account Management Routes (V2 - Frontend-First Architecture)
-	accounts := protected.Group("/accounts")
-	{
-		accounts.POST("/connect", handlers.ConnectAccount)           // Connect single platform
-		accounts.POST("/bulk-connect", handlers.BulkConnectAccounts) // Connect multiple platforms
-		accounts.DELETE("", handlers.DisconnectAllAccounts)
-		accounts.DELETE("/disconnect/:platform", handlers.DisconnectAccount)
-		accounts.GET("/status", handlers.GetAccountStatus)
-	}
+	// Legacy retailer account token revocation retained for safe cleanup only
+	protected.DELETE("/accounts", handlers.DisconnectAllAccounts)
 
-	// Search Routes (V2 - Collection & Analytics)
-	searchV2 := protected.Group("/search")
-	{
-		searchV2.POST("/collect", handlers.CollectSearchResults) // Collect frontend search results
-		searchV2.GET("/history", handlers.GetSearchHistory)      // Get search history
-		searchV2.GET("/price-history", handlers.GetPriceHistory) // Real observed 30/90-day prices
-		searchV2.GET("/validate", handlers.ValidateTokens)       // Validate stored tokens
-	}
-
-	// Legacy Routes (V1 - Backend Scraping - Deprecated but kept for fallback)
-	protected.GET("/search", handlers.SearchProducts)
-	protected.POST("/seed-products", handlers.SeedProducts, middleware.BodyLimit("1M"))
-	protected.GET("/compare", handlers.CompareProducts)
-	protected.POST("/tokens", handlers.BulkConnectAccounts, middleware.BodyLimit("1M"))
+	// Search History
+	protected.GET("/search/history", handlers.GetSearchHistory)
 
 	// AI Assistant & Research Platform Routes (Supports guest access & authenticated persistence via OptionalAuth)
 	e.POST("/ai/research", handlers.AIResearch, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("64K"))
@@ -193,14 +173,11 @@ func main() {
 	e.POST("/ai/visual/analyze", handlers.AnalyzeVisualProduct, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("12M"))
 	e.POST("/ai/visual/barcode", handlers.LookupBarcode, handlers.OptionalAuth, aiLimiter, middleware.BodyLimit("64K"))
 
-	// V9 Intelligent Discover Engine
-	e.GET("/ai/discover/feed", handlers.GetDiscoverFeed, handlers.OptionalAuth, aiLimiter)
-	e.GET("/ai/discover/article/:id", handlers.GetDiscoverArticle, handlers.OptionalAuth, aiLimiter)
-	e.POST("/ai/discover/article/:id/bookmark", handlers.ToggleArticleBookmark, handlers.OptionalAuth, aiLimiter)
-	e.GET("/ai/discover/bookmarks", handlers.GetUserArticleBookmarks, handlers.OptionalAuth, aiLimiter)
+	// User AI Memory & Purchase Preferences (Discover news feed retired in V10.7.1)
+	e.POST("/ai/preferences", handlers.SaveUserPreferences, handlers.OptionalAuth, aiLimiter)
+	e.GET("/ai/preferences", handlers.GetUserPreferences, handlers.OptionalAuth, aiLimiter)
 	e.POST("/ai/discover/preferences", handlers.SaveUserPreferences, handlers.OptionalAuth, aiLimiter)
 	e.GET("/ai/discover/preferences", handlers.GetUserPreferences, handlers.OptionalAuth, aiLimiter)
-	e.POST("/ai/discover/refresh", handlers.RefreshDiscoverFeed, handlers.OptionalAuth, aiLimiter)
 
 	// V10.6 / V10.6.1 Where to Buy — Validated Merchant Intelligence Engine
 	e.GET("/ai/merchants/offers", handlers.GetMerchantOffers, handlers.OptionalAuth, aiLimiter)

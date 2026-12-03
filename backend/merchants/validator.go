@@ -219,11 +219,38 @@ func containsWordToken(s, word string) bool {
 	return false
 }
 
+// URLMatchesDomain strictly verifies that a URL's parsed hostname matches the target domain
+// (exact match or subdomain) so query strings or paths cannot spoof another merchant's domain.
+func URLMatchesDomain(rawURL, domain string) bool {
+	dLower := strings.ToLower(strings.TrimSpace(domain))
+	if dLower == "" {
+		return false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host == dLower || strings.HasSuffix(host, "."+dLower)
+}
+
 // ValidateListingIdentity verifies both the destination URL and the exact product variant identity
 // before an offer can be upgraded from a search link ("Search product") to a verified listing ("View product").
 func ValidateListingIdentity(requestedModel, listingTitle, listingURL string, allowedDomain ...string) bool {
 	if !ValidateMerchantURL(listingURL, allowedDomain...) {
 		return false
+	}
+	if len(allowedDomain) > 0 {
+		matched := false
+		for _, d := range allowedDomain {
+			if URLMatchesDomain(listingURL, d) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
 	}
 	if !IsDirectProductURL(listingURL) {
 		return false

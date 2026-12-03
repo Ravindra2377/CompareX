@@ -53,6 +53,16 @@ func TestValidateListingIdentity_SeparatesDomainValidationFromListingVerificatio
 		"Apple iPhone 15 128GB",
 		"Apple iPhone 15 (128GB) - Black",
 		"https://www.amazon.in/Apple-iPhone-15-128GB-Black/dp/B0CHX1W1XY",
+		"amazon.in",
+	))
+
+	// Security: query-string domain spoofing must NEVER pass URLMatchesDomain or ValidateListingIdentity
+	assert.False(t, URLMatchesDomain("https://www.amazon.in/dp/B0CHX1W1XY?ref=flipkart.com", "flipkart.com"))
+	assert.False(t, ValidateListingIdentity(
+		"Apple iPhone 15 128GB",
+		"Apple iPhone 15 (128GB) - Black",
+		"https://www.amazon.in/Apple-iPhone-15-128GB-Black/dp/B0CHX1W1XY?ref=flipkart.com",
+		"flipkart.com",
 	))
 }
 

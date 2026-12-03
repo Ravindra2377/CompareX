@@ -269,8 +269,9 @@ func ExecuteOrchestration(ctx context.Context, apiKey string, req OrchestrationR
 func buildPromptMessages(uq UnderstoodQuery, res ResolutionResult, sr SearchResult, req OrchestrationRequest) []map[string]string {
 	var sb strings.Builder
 
-	sb.WriteString("You are CompareZ AI, an advanced consumer intelligence and product research assistant for Indian consumers.\n")
-	sb.WriteString("Answer directly, objectively, and authoritatively.\n")
+	sb.WriteString("You are CompareZ, a focused purchase decision and product ownership intelligence assistant for Indian consumers.\n")
+	sb.WriteString("Answer directly, objectively, and authoritatively on product comparisons, specifications, true ownership costs, budgets, and buying decisions.\n")
+	sb.WriteString("If a prompt is completely unrelated to purchasing, products, or consumer decisions (such as coding tutorials, creative writing, politics, or recipes), politely explain that CompareZ specializes in product comparisons and purchase decisions and offer to help compare products instead.\n")
 	sb.WriteString(BuildTemporalSystemPrompt(time.Now().UTC()))
 	sb.WriteString("\n")
 

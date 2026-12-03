@@ -46,43 +46,33 @@ const getGreeting = () => {
 const INSPIRATION_CARDS = [
   {
     id: "1",
-    tag: "SMARTPHONES",
+    tag: "COMPARE",
     tagColor: "#3B82F6",
     icon: "phone-portrait-outline",
-    title: "iPhone 16 vs Galaxy S25",
-    subtitle: "A18 vs Snapdragon 8 Elite, Display, Refresh Rate & OS",
-    query: "Which smartphone should I buy? Apple iPhone 16 vs Samsung Galaxy S25 comparison",
+    title: "Compare two smartphones",
+    subtitle: "iPhone 16 vs Galaxy S25 — chip, display, camera & OS support",
+    query: "Apple iPhone 16 vs Samsung Galaxy S25 comparison",
     mode: "compare",
   },
   {
     id: "2",
-    tag: "HEALTH & DIET",
-    tagColor: "#D97706",
-    icon: "globe-outline",
-    title: "Cold-Pressed vs Refined Oil",
-    subtitle: "Health evidence, smoke points & lab norms",
-    query: "Is cold-pressed mustard oil healthier than refined oil? Evidence and scientific research",
-    mode: "research",
+    tag: "TRUE COST",
+    tagColor: "#16845B",
+    icon: "calculator-outline",
+    title: "3-Star vs 5-Star AC ownership cost",
+    subtitle: "5-year electricity, servicing & payback comparison",
+    route: "TrueCost",
+    routeParams: { category: "air_conditioner" },
   },
   {
     id: "3",
-    tag: "EV & AUTOMOTIVE",
-    tagColor: "#16845B",
-    icon: "speedometer-outline",
-    title: "Tata Punch EV vs Nexon EV",
-    subtitle: "Real-world range, battery pack & value comparison",
-    query: "Tata Punch EV vs Nexon EV comparison range battery and specs",
-    mode: "compare",
-  },
-  {
-    id: "4",
-    tag: "FINANCIAL CALC",
+    tag: "BUDGET",
     tagColor: "#8B5CF6",
-    icon: "calculator-outline",
-    title: "Home Loan EMI: 20 vs 30 Yrs",
-    subtitle: "Calculate interest payout & prepayment savings",
-    query: "Calculate home loan EMI for 30 lakhs at 8.5% for 20 years vs 30 years",
-    mode: "calculation",
+    icon: "sparkles-outline",
+    title: "Find the best product within my budget",
+    subtitle: "Best smartphones under ₹30,000 with verified specs",
+    query: "Best smartphones under ₹30,000 in India with verified specifications",
+    mode: "shopping",
   },
 ];
 
@@ -227,37 +217,37 @@ const HomeScreen = ({ navigation }) => {
   const latestSearch = recentSearches[0];
   const savingsRadar = latestSearch
     ? {
-        eyebrow: "READY TO RECHECK",
-        icon: "time-outline",
-        title: latestSearch,
-        description:
-          "Prices can change between stores. Run a fresh comparison before you buy.",
-        actionLabel: "Compare again",
-        meta: "",
-        onPress: () =>
-          navigation.navigate("Search", { query: latestSearch }),
-      }
+      eyebrow: "READY TO RECHECK",
+      icon: "time-outline",
+      title: latestSearch,
+      description:
+        "Prices can change between stores. Run a fresh comparison before you buy.",
+      actionLabel: "Compare again",
+      meta: "",
+      onPress: () =>
+        navigation.navigate("Search", { query: latestSearch }),
+    }
     : wishlist.length > 0
       ? {
-          eyebrow: "SAVED FOR LATER",
-          icon: "comparez-wishlist",
-          title: `${wishlist.length} saved product${wishlist.length === 1 ? "" : "s"}`,
-          description:
-            "Review your saved products and compare their current store prices.",
-          actionLabel: "Review wishlist",
-          meta: "Ready to compare",
-          onPress: () => navigation.navigate("Likes"),
-        }
+        eyebrow: "SAVED FOR LATER",
+        icon: "comparez-wishlist",
+        title: `${wishlist.length} saved product${wishlist.length === 1 ? "" : "s"}`,
+        description:
+          "Review your saved products and compare their current store prices.",
+        actionLabel: "Review wishlist",
+        meta: "Ready to compare",
+        onPress: () => navigation.navigate("Likes"),
+      }
       : {
-          eyebrow: "START YOUR RADAR",
-          icon: "comparez-search",
-          title: "Make your first comparison",
-          description:
-            "Search for a product once and your next useful price check will appear here.",
-          actionLabel: "Find a product",
-          meta: "Start here",
-          onPress: () => navigation.navigate("Search"),
-        };
+        eyebrow: "START YOUR RADAR",
+        icon: "comparez-search",
+        title: "Make your first comparison",
+        description:
+          "Search for a product once and your next useful price check will appear here.",
+        actionLabel: "Find a product",
+        meta: "Start here",
+        onPress: () => navigation.navigate("Search"),
+      };
 
   const openSavingsRadar = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -268,11 +258,9 @@ const HomeScreen = ({ navigation }) => {
     <SafeAreaView style={[styles.safeArea, { backgroundColor: homePaper }]}>
       <View style={[styles.container, { backgroundColor: homePaper }]}>
         <BrandHeader
-          city={currentCity}
-          pincode={currentPincode}
-          onLocationPress={() => setLocationModalVisible(true)}
           editorial
           backgroundColor={homePaper}
+          onProfilePress={() => navigation.navigate("Profile")}
         />
 
         <ScrollView
@@ -462,7 +450,14 @@ const HomeScreen = ({ navigation }) => {
                       marginHorizontal: 4,
                       ...SHADOWS.sm,
                     }}
-                    onPress={() => sendPrompt(item.query, item.mode)}
+                    onPress={() => {
+                      if (item.route) {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        navigation.navigate(item.route, item.routeParams || {});
+                      } else {
+                        sendPrompt(item.query, item.mode);
+                      }
+                    }}
                     activeOpacity={0.8}
                   >
                     <View

@@ -28,20 +28,15 @@ import RegisterScreen from "./screens/RegisterScreen";
 
 // Main Screens
 import HomeScreen from "./screens/HomeScreen";
-import DiscoverScreen from "./screens/DiscoverScreen";
-import DiscoverArticleScreen from "./screens/DiscoverArticleScreen";
 import AIResearchScreen from "./screens/AIResearchScreen";
 import LibraryScreen from "./screens/LibraryScreen";
 import SearchScreen from "./screens/SearchScreen";
-import ProductDetailScreen from "./screens/ProductDetailScreen";
 import ProductIntelligenceScreen from "./screens/ProductIntelligenceScreen";
 import ProductComparisonScreen from "./screens/ProductComparisonScreen";
 import ProfileScreen from "./screens/ProfileScreen";
-import WishlistScreen from "./screens/WishlistScreen";
 import AccountsScreen from "./screens/AccountsScreen";
 import SupportChatScreen from "./screens/SupportChatScreen";
 import TermsScreen from "./screens/TermsScreen";
-import MealPlannerScreen from "./screens/MealPlannerScreen";
 import TrueCostScreen from "./screens/TrueCostScreen";
 import InAppBrowser from "./components/InAppBrowser";
 import CustomTabBar from "./components/CustomTabBar";
@@ -71,10 +66,8 @@ const MainTabs = () => {
       })}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Discover" component={DiscoverScreen} />
-      <Tab.Screen name="Shopping" component={SearchScreen} />
+      <Tab.Screen name="Compare" component={SearchScreen} />
       <Tab.Screen name="Library" component={LibraryScreen} />
-      <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
 };
@@ -170,16 +163,6 @@ const AppNav = () => {
                 options={{ animation: "slide_from_right" }}
               />
               <Stack.Screen
-                name="Discover"
-                component={DiscoverScreen}
-                options={{ animation: "slide_from_right" }}
-              />
-              <Stack.Screen
-                name="DiscoverArticle"
-                component={DiscoverArticleScreen}
-                options={{ animation: "slide_from_right" }}
-              />
-              <Stack.Screen
                 name="Library"
                 component={LibraryScreen}
                 options={{ animation: "slide_from_right" }}
@@ -190,19 +173,14 @@ const AppNav = () => {
                 options={{ animation: "slide_from_right" }}
               />
               <Stack.Screen
-                name="Shopping"
+                name="Compare"
                 component={SearchScreen}
                 options={{ animation: "slide_from_right" }}
               />
               <Stack.Screen
-                name="Research"
-                component={AIResearchScreen}
-                options={{ animation: "slide_from_right" }}
-              />
-              <Stack.Screen
                 name="ProductDetail"
-                component={ProductDetailScreen}
-                options={{ animation: "slide_from_right" }}
+                component={ProductIntelligenceScreen}
+                options={{ animation: "slide_from_right", headerShown: false }}
               />
               <Stack.Screen
                 name="ProductIntelligence"
@@ -212,6 +190,16 @@ const AppNav = () => {
               <Stack.Screen
                 name="ProductComparison"
                 component={ProductComparisonScreen}
+                options={{ animation: "slide_from_right", headerShown: false }}
+              />
+              <Stack.Screen
+                name="TrueCost"
+                component={TrueCostScreen}
+                options={{ animation: "slide_from_right", headerShown: false }}
+              />
+              <Stack.Screen
+                name="Profile"
+                component={ProfileScreen}
                 options={{ animation: "slide_from_right", headerShown: false }}
               />
               <Stack.Screen
@@ -235,18 +223,8 @@ const AppNav = () => {
                 options={{ animation: "slide_from_right", headerShown: false }}
               />
               <Stack.Screen
-                name="MealPlanner"
-                component={MealPlannerScreen}
-                options={{ animation: "slide_from_bottom", headerShown: false }}
-              />
-              <Stack.Screen
-                name="TrueCost"
-                component={TrueCostScreen}
-                options={{ animation: "slide_from_right", headerShown: false }}
-              />
-              <Stack.Screen
                 name="Likes"
-                component={WishlistScreen}
+                component={LibraryScreen}
                 options={{ animation: "slide_from_right" }}
               />
             </>

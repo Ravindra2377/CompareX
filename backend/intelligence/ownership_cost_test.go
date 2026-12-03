@@ -124,4 +124,15 @@ func TestDefaultTrueCostPresets_ValidDeterministicOutput(t *testing.T) {
 	assert.Equal(t, 4000.0, presets[0].Calculation.EstimatedSavings)
 	assert.Equal(t, models.CostCategorySmartphone, presets[1].Category)
 	assert.Greater(t, presets[1].Calculation.EstimatedSavings, 0.0)
+
+	// V10.7.1 regression: overriding global electricity tariff on the preset MUST recalculate electricity costs
+	overrideReq := presets[0].Request
+	overrideReq.ElectricityRatePerKwh = 12
+	overridden, err := CompareOwnershipCosts(overrideReq)
+	require.NoError(t, err)
+	// AC A: 30,000 + (1000*12*5 = 60,000) + 2,000 + 5,000 = 97,000
+	assert.Equal(t, 97000.0, overridden.Estimates[0].TotalCost)
+	// AC B: 38,000 + (700*12*5 = 42,000) + 2,000 + 5,000 = 87,000
+	assert.Equal(t, 87000.0, overridden.Estimates[1].TotalCost)
+	assert.Equal(t, 10000.0, overridden.EstimatedSavings)
 }

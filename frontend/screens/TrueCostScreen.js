@@ -121,6 +121,19 @@ export default function TrueCostScreen({ navigation, route }) {
             Compare total ownership cost, not just sticker price
           </Text>
         </View>
+        <TouchableOpacity
+          onPress={() => switchCategory(category)}
+          style={[
+            styles.resetBtn,
+            { backgroundColor: themeColors.card, borderColor: themeColors.line || themeColors.border },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Reset estimates"
+        >
+          <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.primary }]}>
+            Reset
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <ScrollView
@@ -477,6 +490,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  resetBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
   },
   scrollContent: {
     padding: 16,

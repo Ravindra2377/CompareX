@@ -34,7 +34,7 @@ export function calculateTrueCostLocal(req = {}) {
     }
 
     if (category === COST_CATEGORIES.AIR_CONDITIONER) {
-      const rate = Number(p?.electricity_rate_per_kwh) || globalRate;
+      const rate = globalRate > 0 ? globalRate : (Number(p?.electricity_rate_per_kwh) || 8);
       const annualKwh = Number(p?.annual_kwh) || 0;
       if (annualKwh <= 0) {
         missing.push(`${name}: annual_kwh is required for electricity cost`);
@@ -213,7 +213,6 @@ export function getDefaultTrueCostPresets() {
         variant: "3 Star · Editable estimate",
         purchase_price: 30000,
         annual_kwh: 1000,
-        electricity_rate_per_kwh: 8,
         installation_cost: 2000,
         annual_maintenance_cost: 1000,
       },
@@ -223,7 +222,6 @@ export function getDefaultTrueCostPresets() {
         variant: "5 Star · Editable estimate",
         purchase_price: 38000,
         annual_kwh: 700,
-        electricity_rate_per_kwh: 8,
         installation_cost: 2000,
         annual_maintenance_cost: 1000,
       },

@@ -34,7 +34,7 @@ async function getUserPreferencesContext() {
         return prefs;
       }
     }
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -93,7 +93,7 @@ function formatResearchData(data, query, context, isCommercial) {
             p.url ||
             `https://www.google.com/search?q=${encodeURIComponent(query)}`,
         }));
-      } catch (parseErr) {}
+      } catch (parseErr) { }
     }
     if (platforms.length > 0) {
       comparisonData.push({
@@ -196,27 +196,7 @@ keyword must be 1-3 words max. Examples:
     return groqFetch(MODELS.smart, messages, 120);
   },
 
-  // ── 4. Meal Planner ────────────────────────────────────────────────────────
-  // Parse a meal description into a grocery ingredient list.
-  // Returns: { dish, servings, ingredients: [{name, quantity}] }
-  async parseMealIngredients(meal) {
-    const messages = [
-      {
-        role: "system",
-        content: `You are an Indian grocery shopping assistant. Given a meal description, return a JSON with grocery ingredients.
-Format: { "dish": "...", "servings": number, "ingredients": [{"name": "grocery search keyword", "quantity": "e.g. 500g"}] }
-Rules:
-- "name" must be a short searchable grocery keyword (e.g. "chicken", "basmati rice", "amul butter")
-- Include 6-10 ingredients max. Skip water and salt.
-- Return ONLY valid JSON, no extra text.`,
-      },
-      { role: "user", content: meal },
-    ];
-    const raw = await groqFetch(MODELS.smart, messages, 500, true);
-    return JSON.parse(raw);
-  },
-
-  // ── 5. Basket Optimizer (Wishlist) ────────────────────────────────────────
+  // ── 4. Basket Optimizer (Saved Products) ──────────────────────────────────
   // Calculate cheapest split of wishlist across platforms.
   // items: [{name, listings: [{platform, price}]}]
   // Returns: { splits, totalOptimized, totalSingleBest, savings, recommendation }
@@ -293,11 +273,10 @@ Return JSON only:
       const requestedPlatforms = (
         screenContext.requestedPlatforms || []
       ).join(", ");
-      contextBlock = `The user is on the Home screen.${
-        requestedPlatforms
+      contextBlock = `The user is on the Home screen.${requestedPlatforms
           ? ` They explicitly requested results only from: ${requestedPlatforms}.`
           : ""
-      }`;
+        }`;
     }
 
     const userPrefs = await getUserPreferencesContext();
@@ -517,7 +496,7 @@ RULES:
             parsedDoneResult = formatResearchData(parsed, query, context, isCommercial);
             if (onDone) onDone(parsedDoneResult);
           }
-        } catch {}
+        } catch { }
       };
 
       const processRawEventBlock = (rawEvent) => {

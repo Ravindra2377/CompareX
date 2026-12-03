@@ -1,440 +1,278 @@
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
-  StyleSheet,
-  TextInput,
+  ScrollView,
   TouchableOpacity,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  ActivityIndicator,
+  TextInput,
+  StyleSheet,
+  Linking,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "../components/Icon";
-import ScreenHeader from "../components/ScreenHeader";
-import { SPACING, RADIUS, SHADOWS, FONTS } from "../config/theme";
-import { useTheme } from "../context/ThemeContext";
 import * as Haptics from "expo-haptics";
-import GroqService from "../services/GroqService";
+import { Ionicons } from "../components/Icon";
+import { useTheme } from "../context/ThemeContext";
+import { FONTS, RADIUS } from "../config/theme";
 
-const SupportChatScreen = ({ navigation }) => {
-  const { themeColors, isDark } = useTheme();
-  const [messages, setMessages] = useState([
-    {
-      id: "1",
-      text: "Hi there! 👋 I'm CompareZ AI, your intelligent shopping, research, and product decision assistant. Ask me anything about specifications, price comparisons, or buying advice!",
-      sender: "support",
-      time: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-    },
-  ]);
-  const [inputText, setInputText] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
-  const historyRef = useRef([]);
-  const flatListRef = useRef(null);
+const SUPPORT_EMAIL = "support@comparez.in";
 
-  const sendMessage = async () => {
-    if (inputText.trim().length === 0) return;
+const FAQS = [
+  {
+    q: "How does CompareZ verify product specifications?",
+    a: "CompareZ prioritizes official manufacturer specifications and authoritative technical sources. Whenever live pricing or exact retailer stock cannot be verified, we clearly tell you instead of guessing.",
+  },
+  {
+    q: "How are True Cost ownership numbers calculated?",
+    a: "All True Cost calculations (electricity, servicing, battery replacement, repairs, and resale value) are computed deterministically from your inputs and clearly labelled editable assumptions — never invented by AI.",
+  },
+  {
+    q: "Does CompareZ sell products directly?",
+    a: "No. CompareZ is an independent purchase decision platform. When you are ready to buy, our Where to Buy links direct you to official brand stores and major Indian retailers.",
+  },
+  {
+    q: "How do I delete my saved research or conversation history?",
+    a: "Open Profile from the top-right header icon and use the Privacy & AI Memory controls to toggle memory or delete your conversation history at any time.",
+  },
+];
 
-    const userText = inputText.trim();
-    const userMessage = {
-      id: Date.now().toString(),
-      text: userText,
-      sender: "user",
-      time: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-    };
+export default function SupportChatScreen({ navigation }) {
+  const { themeColors } = useTheme();
+  const [openIndex, setOpenIndex] = useState(0);
+  const [subject, setSubject] = useState("");
+  const [details, setDetails] = useState("");
 
-    setMessages((prev) => [...prev, userMessage]);
-    setInputText("");
-    setIsTyping(true);
+  const handleSendReport = async () => {
+    const cleanSubject = subject.trim() || "CompareZ Support Request";
+    const cleanBody = details.trim();
+    if (!cleanBody) {
+      Alert.alert("Add details", "Please describe the issue or question before sending.");
+      return;
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-
-    const newHistory = [
-      ...historyRef.current,
-      { role: "user", content: userText },
-    ].slice(-20);
-    historyRef.current = newHistory;
-
+    const mailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(cleanSubject)}&body=${encodeURIComponent(cleanBody)}`;
     try {
-      const reply = await GroqService.chat(newHistory);
-      historyRef.current = [
-        ...historyRef.current,
-        { role: "assistant", content: reply },
-      ];
-
-      const aiMessage = {
-        id: (Date.now() + 1).toString(),
-        text: reply,
-        sender: "support",
-        time: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      };
-      setMessages((prev) => [...prev, aiMessage]);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (e) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: (Date.now() + 2).toString(),
-          text: "I'm having trouble connecting right now. Please try again in a moment! 🔄",
-          sender: "support",
-          time: new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        },
-      ]);
-    } finally {
-      setIsTyping(false);
+      await Linking.openURL(mailto);
+    } catch {
+      Alert.alert("Contact Support", `Please email us at ${SUPPORT_EMAIL}`);
     }
   };
 
-  const renderMessage = ({ item }) => {
-    const isUser = item.sender === "user";
-    return (
-      <View
-        style={[styles.messageRow, isUser ? styles.userRow : styles.supportRow]}
-      >
-        {!isUser && (
-          <View
-            style={[
-              styles.supportAvatar,
-              { backgroundColor: themeColors.card, borderColor: themeColors.line, borderWidth: 1 },
-            ]}
-          >
-            <Ionicons name="sparkles" size={12} color={themeColors.ink} />
-          </View>
-        )}
-        <View
+  return (
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: themeColors.paper || themeColors.background }]}
+      edges={["top"]}
+    >
+      <View style={[styles.header, { borderBottomColor: themeColors.line || themeColors.border }]}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
           style={[
-            styles.bubble,
-            isUser ? styles.userBubble : styles.supportBubble,
-            {
-              backgroundColor: isUser
-                ? themeColors.ink
-                : themeColors.card,
-              borderColor: isUser ? "transparent" : themeColors.line,
-              borderWidth: isUser ? 0 : 1,
-            },
+            styles.backBtn,
+            { backgroundColor: themeColors.card, borderColor: themeColors.line || themeColors.border },
           ]}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
+          <Ionicons name="arrow-back" size={18} color={themeColors.ink || themeColors.textPrimary} />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
           <Text
             style={[
-              FONTS.uiBody,
-              {
-                fontSize: 13.5,
-                lineHeight: 21,
-                color: isUser ? "#fff" : themeColors.ink,
-              },
+              FONTS.displayHeading || FONTS.uiBodyBold,
+              { fontSize: 20, color: themeColors.ink || themeColors.textPrimary },
             ]}
           >
-            {item.text}
+            Help & Support
           </Text>
-          <Text
-            style={[
-              FONTS.uiBody,
-              {
-                fontSize: 10.5,
-                marginTop: 4,
-                color: isUser ? "rgba(255,255,255,0.65)" : themeColors.inkFaint,
-              },
-            ]}
-          >
-            {item.time}
+          <Text style={[FONTS.uiBody, { fontSize: 12.5, color: themeColors.inkSoft || themeColors.textSecondary }]}>
+            Answers, issue reporting, and direct contact
           </Text>
         </View>
       </View>
-    );
-  };
 
-  return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: themeColors.paper }]}>
-      <View
-        style={[styles.container, { backgroundColor: themeColors.paper }]}
-      >
-        <ScreenHeader
-          showBack={true}
-          onBackPress={() => navigation.goBack()}
-          leftAlign={true}
-          centerComponent={
-            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm }}>
-              <View
-                style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: 19,
-                  backgroundColor: themeColors.card,
-                  borderColor: themeColors.line,
-                  borderWidth: 1,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Ionicons name="sparkles" size={18} color={themeColors.ink} />
-              </View>
-              <View>
-                <Text style={[FONTS.uiBodyBold, { color: themeColors.ink, fontSize: 14.5 }]}>
-                  CompareZ AI
-                </Text>
-                <View style={styles.onlineStatus}>
-                  <View style={styles.statusDot} />
-                  <Text style={[FONTS.uiBody, { color: themeColors.inkSoft, fontSize: 11 }]}>
-                    AI shopping copilot · online
-                  </Text>
-                </View>
-              </View>
-            </View>
-          }
-        />
-
-        {/* Messages */}
-        <FlatList
-          ref={flatListRef}
-          data={messages}
-          keyExtractor={(item) => item.id}
-          renderItem={renderMessage}
-          contentContainerStyle={styles.messageList}
-          showsVerticalScrollIndicator={false}
-          onContentSizeChange={() =>
-            flatListRef.current?.scrollToEnd({ animated: true })
-          }
-          ListFooterComponent={
-            isTyping ? (
-              <View style={[styles.messageRow, styles.supportRow]}>
-                <View
-                  style={[
-                    styles.supportAvatar,
-                    { backgroundColor: themeColors.card, borderColor: themeColors.line, borderWidth: 1 },
-                  ]}
-                >
-                  <Ionicons name="sparkles" size={12} color={themeColors.ink} />
-                </View>
-                <View
-                  style={[
-                    styles.bubble,
-                    styles.supportBubble,
-                    styles.typingBubble,
-                    { backgroundColor: themeColors.card, borderColor: themeColors.line, borderWidth: 1 },
-                  ]}
-                >
-                  <ActivityIndicator
-                    size="small"
-                    color={themeColors.inkSoft}
-                  />
-                </View>
-              </View>
-            ) : null
-          }
-        />
-
-        {/* Input */}
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <Text
+          style={[
+            FONTS.uiBodyBold,
+            { fontSize: 13, color: themeColors.inkSoft || themeColors.textSecondary, marginBottom: 10 },
+          ]}
         >
-          <View
-            style={[
-              styles.inputContainer,
-              {
-                backgroundColor: themeColors.paper,
-                borderTopColor: themeColors.line,
-              },
-            ]}
-          >
-            <View
+          Frequently asked questions
+        </Text>
+
+        {FAQS.map((item, idx) => {
+          const isOpen = openIndex === idx;
+          return (
+            <TouchableOpacity
+              key={idx}
+              activeOpacity={0.8}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setOpenIndex(isOpen ? -1 : idx);
+              }}
               style={[
-                styles.inputWrapper,
+                styles.faqCard,
                 {
                   backgroundColor: themeColors.card,
-                  borderColor: themeColors.line,
+                  borderColor: themeColors.line || themeColors.border,
                 },
               ]}
             >
-              <TextInput
-                style={[
-                  FONTS.uiBody,
-                  {
-                    flex: 1,
-                    color: themeColors.ink,
-                    paddingVertical: 10,
-                    fontSize: 14,
-                    maxHeight: 100,
-                  },
-                ]}
-                placeholder="Ask me anything…"
-                placeholderTextColor={themeColors.inkFaint}
-                value={inputText}
-                onChangeText={setInputText}
-                multiline
-                maxHeight={100}
-              />
-              <TouchableOpacity
-                style={[
-                  styles.sendButton,
-                  {
-                    backgroundColor: themeColors.primary,
-                    opacity: inputText.trim().length > 0 ? 1 : 0.4,
-                  },
-                ]}
-                onPress={sendMessage}
-                disabled={inputText.trim().length === 0}
-              >
-                <Ionicons name="send" size={16} color="#FFF" />
-              </TouchableOpacity>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </View>
+              <View style={styles.faqHeader}>
+                <Text
+                  style={[
+                    FONTS.uiBodyBold,
+                    { fontSize: 14, color: themeColors.ink || themeColors.textPrimary, flex: 1, paddingRight: 10 },
+                  ]}
+                >
+                  {item.q}
+                </Text>
+                <Ionicons
+                  name={isOpen ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color={themeColors.inkSoft || themeColors.textSecondary}
+                />
+              </View>
+              {isOpen && (
+                <Text
+                  style={[
+                    FONTS.uiBody,
+                    {
+                      fontSize: 13,
+                      lineHeight: 19,
+                      color: themeColors.inkSoft || themeColors.textSecondary,
+                      marginTop: 8,
+                    },
+                  ]}
+                >
+                  {item.a}
+                </Text>
+              )}
+            </TouchableOpacity>
+          );
+        })}
+
+        <Text
+          style={[
+            FONTS.uiBodyBold,
+            { fontSize: 13, color: themeColors.inkSoft || themeColors.textSecondary, marginTop: 18, marginBottom: 10 },
+          ]}
+        >
+          Report an issue or inaccurate product spec
+        </Text>
+
+        <View
+          style={[
+            styles.formCard,
+            {
+              backgroundColor: themeColors.card,
+              borderColor: themeColors.line || themeColors.border,
+            },
+          ]}
+        >
+          <TextInput
+            value={subject}
+            onChangeText={setSubject}
+            placeholder="Subject (e.g. Incorrect AC spec or broken link)"
+            placeholderTextColor={themeColors.textTertiary}
+            style={[
+              styles.input,
+              {
+                color: themeColors.ink || themeColors.textPrimary,
+                borderColor: themeColors.line || themeColors.border,
+              },
+            ]}
+          />
+          <TextInput
+            value={details}
+            onChangeText={setDetails}
+            placeholder="Describe what happened or which product specification needs review..."
+            placeholderTextColor={themeColors.textTertiary}
+            multiline
+            numberOfLines={4}
+            textAlignVertical="top"
+            style={[
+              styles.input,
+              styles.textArea,
+              {
+                color: themeColors.ink || themeColors.textPrimary,
+                borderColor: themeColors.line || themeColors.border,
+              },
+            ]}
+          />
+          <TouchableOpacity
+            onPress={handleSendReport}
+            activeOpacity={0.85}
+            style={[styles.sendBtn, { backgroundColor: themeColors.primary }]}
+          >
+            <Ionicons name="mail-outline" size={16} color="#FFFFFF" />
+            <Text style={[FONTS.uiBodyBold, { fontSize: 13.5, color: "#FFFFFF", marginLeft: 8 }]}>
+              Email {SUPPORT_EMAIL}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
+  safeArea: { flex: 1 },
   header: {
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.xl,
-    paddingBottom: SPACING.lg,
     flexDirection: "row",
     alignItems: "center",
-    gap: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
   },
-  backButton: {
+  backBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerInfo: {
-    flex: 1,
-  },
-  headerTitle: {
-    ...FONTS.h3,
-    color: "#FFFFFF",
-    fontSize: 18,
-  },
-  onlineStatus: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 2,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#10B981",
-  },
-  statusText: {
-    ...FONTS.caption,
-    color: "rgba(255,255,255,0.8)",
-  },
-  messageList: {
-    paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.lg,
-  },
-  messageRow: {
-    flexDirection: "row",
-    marginBottom: 16,
-    maxWidth: "85%",
-  },
-  userRow: {
-    alignSelf: "flex-end",
-    flexDirection: "row-reverse",
-  },
-  supportRow: {
-    alignSelf: "flex-start",
-  },
-  supportAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 4,
-    marginRight: 8,
-  },
-  bubble: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: RADIUS.lg,
-    ...SHADOWS.sm,
-  },
-  userBubble: {
-    borderBottomRightRadius: 4,
-    marginLeft: 8,
-  },
-  supportBubble: {
-    borderBottomLeftRadius: 4,
-  },
-  messageText: {
-    ...FONTS.body,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  timeText: {
-    ...FONTS.caption,
-    fontSize: 10,
-    marginTop: 4,
-    textAlign: "right",
-  },
-  typingBubble: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    minWidth: 60,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  inputContainer: {
-    paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.md,
-    borderTopWidth: 1,
-    paddingBottom: Platform.OS === "ios" ? 30 : 15,
-  },
-  inputWrapper: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: RADIUS.full,
-    paddingHorizontal: 12,
     borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 40,
+    maxWidth: 720,
+    width: "100%",
+    alignSelf: "center",
+  },
+  faqCard: {
+    borderRadius: RADIUS?.md || 14,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 10,
+  },
+  faqHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  formCard: {
+    borderRadius: RADIUS?.md || 14,
+    borderWidth: 1,
+    padding: 14,
+    gap: 10,
   },
   input: {
-    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    paddingHorizontal: 8,
-    ...FONTS.body,
-    fontSize: 15,
-    minHeight: 44,
+    fontSize: 13.5,
   },
-  sendButton: {
-    marginLeft: 8,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  textArea: {
+    minHeight: 96,
+  },
+  sendBtn: {
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-  },
-  sendButtonGradient: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginTop: 4,
   },
 });
-
-export default SupportChatScreen;
