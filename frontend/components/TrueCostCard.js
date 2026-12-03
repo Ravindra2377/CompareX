@@ -20,7 +20,16 @@ export default function TrueCostCard({ calculation, style }) {
 
   const estimates = calculation.estimates;
   const isComparison = estimates.length >= 2;
-  const firstBreakdown = estimates[0]?.breakdown || [];
+  const breakdownRows = [];
+  const seenKeys = new Set();
+  estimates.forEach((est) => {
+    (est?.breakdown || []).forEach((item) => {
+      if (item?.key && !seenKeys.has(item.key)) {
+        seenKeys.add(item.key);
+        breakdownRows.push({ key: item.key, label: item.label });
+      }
+    });
+  });
 
   return (
     <View
@@ -95,8 +104,8 @@ export default function TrueCostCard({ calculation, style }) {
         ))}
       </View>
 
-      {/* Breakdown Rows */}
-      {firstBreakdown.map((item, rowIdx) => (
+      {/* Breakdown Rows (union of all cost components across all compared products) */}
+      {breakdownRows.map((item, rowIdx) => (
         <View
           key={item.key || rowIdx}
           style={[

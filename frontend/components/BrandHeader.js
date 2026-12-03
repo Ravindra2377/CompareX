@@ -34,6 +34,12 @@ export default function BrandHeader({
     LocationService.init().then((loc) => {
       if (loc?.city) setCity(loc.city);
     });
+    const unsub = LocationService.subscribe?.((loc) => {
+      setCity(loc?.city || "");
+    });
+    return () => {
+      if (typeof unsub === "function") unsub();
+    };
   }, [showRegion]);
 
   const handleProfile = () => {

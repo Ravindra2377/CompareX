@@ -80,7 +80,7 @@ const AIResearchScreen = ({ navigation, route }) => {
   const [loading, setLoading] = useState(false);
   const [activeStep, setActiveStep] = useState(1);
   const [savedAnswerIds, setSavedAnswerIds] = useState(new Set());
-  const [locationInfo, setLocationInfo] = useState({ city: "Bengaluru", pincode: "560034" });
+  const [locationInfo, setLocationInfo] = useState({ city: "", pincode: "" });
   const [conversationId, setConversationId] = useState(routeConvId || null);
 
   // Live streaming text accumulator — updated token-by-token during active SSE stream
@@ -105,26 +105,39 @@ const AIResearchScreen = ({ navigation, route }) => {
   const historyRef = useRef([]);
   const localSessionRef = useRef(null);
 
-  // Load user location for accurate quick-commerce pricing
+  // Load user region for Local Intelligence (electricity tariffs, climate & regional context)
   useEffect(() => {
     LocationService.init().then((loc) => {
-      if (loc) {
+      if (loc && (loc.city || loc.pincode)) {
         setLocationInfo({
-          city: loc.city || "Bengaluru",
-          pincode: loc.pincode || "560034",
+          city: loc.city || "",
+          pincode: loc.pincode || "",
           latitude: loc.latitude,
           longitude: loc.longitude,
         });
       }
     });
 
+    const unsub = LocationService.subscribe?.((loc) => {
+      setLocationInfo({
+        city: loc?.city || "",
+        pincode: loc?.pincode || "",
+        latitude: loc?.latitude,
+        longitude: loc?.longitude,
+      });
+    });
+
     AsyncStorage.getItem("comparez_response_feedback").then((raw) => {
       if (raw) {
         try {
           setFeedbackMap(JSON.parse(raw));
-        } catch {}
+        } catch { }
       }
     });
+
+    return () => {
+      if (typeof unsub === "function") unsub();
+    };
   }, []);
 
   // Resume existing conversation or trigger initial query/visual context
@@ -192,7 +205,7 @@ const AIResearchScreen = ({ navigation, route }) => {
           if (m.comparison && m.comparison.comparison_json) {
             try {
               comparisonData = JSON.parse(m.comparison.comparison_json);
-            } catch {}
+            } catch { }
           }
           let keyTakeaways = [];
           let followUps = [];
@@ -201,7 +214,7 @@ const AIResearchScreen = ({ navigation, route }) => {
               const meta = JSON.parse(m.metadata_json);
               if (Array.isArray(meta.key_takeaways)) keyTakeaways = meta.key_takeaways;
               if (Array.isArray(meta.follow_up_questions)) followUps = meta.follow_up_questions;
-            } catch {}
+            } catch { }
           }
           return {
             id: `ai-${m.id || Math.random()}`,
@@ -280,7 +293,7 @@ const AIResearchScreen = ({ navigation, route }) => {
         ...prev,
         [msgId]: prev[msgId] === type ? null : type,
       };
-      AsyncStorage.setItem("comparez_response_feedback", JSON.stringify(updated)).catch(() => {});
+      AsyncStorage.setItem("comparez_response_feedback", JSON.stringify(updated)).catch(() => { });
       return updated;
     });
   };
@@ -291,7 +304,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setCopiedMsgId(msgId);
       setTimeout(() => setCopiedMsgId(null), 2000);
-    } catch {}
+    } catch { }
   };
 
   const handleSend = async (textToSend, options = {}) => {
@@ -336,7 +349,7 @@ const AIResearchScreen = ({ navigation, route }) => {
           const updated = [promptText, ...list.filter((q) => q.toLowerCase() !== promptText.toLowerCase())].slice(0, 15);
           await AsyncStorage.setItem(historyKey, JSON.stringify(updated));
         }
-      } catch {}
+      } catch { }
     }
 
     const conversationHistory = [
@@ -413,7 +426,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                 query: identifiedName,
                 category: visualResult.category || identified.category,
               });
-            } catch {}
+            } catch { }
           }
 
           let summary = visualResult.recommendation || visualResult.summary || "";
@@ -427,8 +440,8 @@ const AIResearchScreen = ({ navigation, route }) => {
               const priceText = identified.best_price && identified.best_price > 0
                 ? `\n\n**Official Benchmark Price:** ₹${identified.best_price.toLocaleString("en-IN")}`
                 : (visualResult.observed_price && visualResult.observed_price > 0
-                    ? `\n\n**Observed Price:** ₹${visualResult.observed_price.toLocaleString("en-IN")}`
-                    : "");
+                  ? `\n\n**Observed Price:** ₹${visualResult.observed_price.toLocaleString("en-IN")}`
+                  : "");
               summary = `### Visual Identification: ${identifiedName || "Product Identified"}\n\n${identified.overview || visualResult.summary || "Identified using CompareZ Visual Shopping Intelligence."}${priceText}`;
             }
           }
@@ -556,7 +569,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                 result.verifiedProducts = compliant.slice(0, 3);
               }
             }
-          } catch {}
+          } catch { }
         }
       }
 
@@ -695,7 +708,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       await Share.share({
         message: `${summaryText}\n\n— Researched via CompareZ AI (India)`,
       });
-    } catch {}
+    } catch { }
   };
 
   const openSourceUrl = (url) => {
@@ -1111,8 +1124,8 @@ const AIResearchScreen = ({ navigation, route }) => {
                               {aiData.visualAnalysis.mode === "label" || aiData.visualAnalysis.mode === "label_scan"
                                 ? "SMART LABEL SCANNER"
                                 : aiData.visualAnalysis.mode === "screenshot" || aiData.visualAnalysis.mode === "screenshot_check"
-                                ? "SCREENSHOT INTELLIGENCE"
-                                : "VISUAL PRODUCT RECOGNITION"}
+                                  ? "SCREENSHOT INTELLIGENCE"
+                                  : "VISUAL PRODUCT RECOGNITION"}
                             </Text>
                           </View>
 
@@ -1394,15 +1407,29 @@ const AIResearchScreen = ({ navigation, route }) => {
                         .map((item) => item.prod);
 
                       const extractVerifiedAnnualKwh = (prod) => {
+                        if (Number(prod.annual_kwh) > 0) {
+                          return Number(prod.annual_kwh);
+                        }
+                        const hasProdSource = Array.isArray(prod.source_links) && prod.source_links.length > 0;
                         const specs = Array.isArray(prod.specifications) ? prod.specifications : [];
                         for (const s of specs) {
-                          const text = `${s.feature || ""} ${s.value || ""}`;
-                          const m = text.match(/(\d{3,4}(?:\.\d+)?)\s*(?:kwh|units)\s*(?:\/|\s*per\s*)?(?:yr|year|annum)?/i);
-                          if (m && Number(m[1]) > 0) {
-                            return Number(m[1]);
+                          const hasSpecSource = Boolean(s.evidence_url || hasProdSource);
+                          if (!hasSpecSource) continue;
+                          const feat = String(s.feature || "").toLowerCase();
+                          const val = String(s.value || "");
+                          // Require explicit annual unit (kWh/yr, kWh per year, etc.) or explicit annual energy feature
+                          const explicitAnnual = val.match(/(\d{3,4}(?:\.\d+)?)\s*(?:kwh|units)\s*(?:\/|\s*per\s*)\s*(?:yr|year|annum)\b/i);
+                          if (explicitAnnual && Number(explicitAnnual[1]) > 0) {
+                            return Number(explicitAnnual[1]);
+                          }
+                          if (/annual\s*(?:energy|electricity|power|consumption)|yearly\s*(?:energy|consumption)/i.test(feat)) {
+                            const m = val.match(/(\d{3,4}(?:\.\d+)?)\s*(?:kwh|units)\b/i);
+                            if (m && Number(m[1]) > 0) {
+                              return Number(m[1]);
+                            }
                           }
                         }
-                        return 0; // Never fabricate kWh from star rating or product name
+                        return 0; // Never fabricate kWh from star rating or unverified non-annual numbers
                       };
 
                       const regionalTariff = LocationService.getRegionalTariff?.()?.rate || 8;
@@ -1544,8 +1571,8 @@ const AIResearchScreen = ({ navigation, route }) => {
                           backgroundColor: isDone
                             ? themeColors.primary
                             : isCurrent
-                            ? `${themeColors.primary}20`
-                            : themeColors.paper,
+                              ? `${themeColors.primary}20`
+                              : themeColors.paper,
                           borderColor: isCurrent ? themeColors.primary : themeColors.line,
                           borderWidth: isCurrent ? 2 : 1,
                         },
