@@ -28,6 +28,11 @@ import BrandHeader from "../components/BrandHeader";
 import MarkdownRenderer from "../components/MarkdownRenderer";
 import VisualShoppingModal from "../components/VisualShoppingModal";
 import WhereToBuy from "../components/WhereToBuy";
+import TrueCostCard from "../components/TrueCostCard";
+import {
+  COST_CATEGORIES,
+  calculateTrueCostLocal,
+} from "../services/DecisionService";
 import VisualIntelligenceService from "../services/VisualIntelligenceService";
 import ProductIntelligenceService from "../services/ProductIntelligenceService";
 import { parseBudgetIntelligence } from "../services/BudgetIntelligenceService";
@@ -1364,6 +1369,63 @@ const AIResearchScreen = ({ navigation, route }) => {
                         </View>
                       ))}
                     </ScrollView>
+
+                    {(() => {
+                      const costEligible = (aiData.verifiedProducts || []).filter((prod) => {
+                        const catStr = `${prod.category || ""} ${prod.name || ""}`.toLowerCase();
+                        const isPhone = /smartphone|iphone|galaxy|pixel|oneplus|phone/i.test(catStr);
+                        const isAC = /\bac\b|air conditioner|split ac/i.test(catStr);
+                        return (isPhone || isAC) && Number(prod.benchmark_price) > 0;
+                      });
+                      if (costEligible.length === 0) return null;
+                      const firstCatStr = `${costEligible[0].category || ""} ${costEligible[0].name || ""}`.toLowerCase();
+                      const costCat = /\bac\b|air conditioner|split ac/i.test(firstCatStr)
+                        ? COST_CATEGORIES.AIR_CONDITIONER
+                        : COST_CATEGORIES.SMARTPHONE;
+                      const mappedInputs = costEligible.slice(0, 2).map((prod) => ({
+                        id: prod.id,
+                        name: prod.name,
+                        brand: prod.brand,
+                        purchase_price: Number(prod.benchmark_price) || 0,
+                        ...(costCat === COST_CATEGORIES.AIR_CONDITIONER
+                          ? { annual_kwh: /5[\s-]?star/i.test(prod.name) ? 700 : 1000 }
+                          : {}),
+                      }));
+                      const calc = calculateTrueCostLocal({
+                        category: costCat,
+                        ownership_years: costCat === COST_CATEGORIES.AIR_CONDITIONER ? 5 : 4,
+                        electricity_rate_per_kwh: 8,
+                        products: mappedInputs,
+                      });
+                      return (
+                        <View style={{ marginTop: 12 }}>
+                          <TrueCostCard calculation={calc} />
+                          <TouchableOpacity
+                            style={[
+                              styles.viewDossierBtn,
+                              {
+                                marginTop: 8,
+                                borderColor: themeColors.line,
+                                backgroundColor: themeColors.card,
+                                alignSelf: "flex-start",
+                                paddingHorizontal: 12,
+                              },
+                            ]}
+                            onPress={() =>
+                              navigation.navigate("TrueCost", {
+                                category: costCat,
+                                products: mappedInputs,
+                              })
+                            }
+                          >
+                            <Ionicons name="options-outline" size={13} color={themeColors.primary} />
+                            <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.primary, marginLeft: 6 }]}>
+                              Adjust usage, tariff & resale assumptions →
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      );
+                    })()}
                   </View>
                 )}
 

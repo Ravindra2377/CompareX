@@ -864,7 +864,7 @@ const LibraryScreen = ({ navigation }) => {
           <Ionicons name="search-outline" size={16} color={themeColors.inkFaint} />
           <TextInput
             style={[FONTS.uiBody, styles.searchInput, { color: themeColors.ink }]}
-            placeholder="Search chats, products, articles, collections..."
+            placeholder="Search chats, products, collections..."
             placeholderTextColor={themeColors.inkFaint}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -878,7 +878,7 @@ const LibraryScreen = ({ navigation }) => {
         </View>
       </View>
 
-      {/* ── Tabs Segmented Bar (4 Simplified Sections) ── */}
+      {/* ── Tabs Segmented Bar (3 Focused Sections — Articles retired with Discover) ── */}
       <View style={{ borderBottomWidth: 1, borderBottomColor: themeColors.line }}>
         <ScrollView
           horizontal
@@ -888,7 +888,6 @@ const LibraryScreen = ({ navigation }) => {
           {[
             { id: "answers", label: `Chats (${totalChatsCount})`, icon: "chatbubbles-outline" },
             { id: "products", label: `Products (${allProducts.length})`, icon: "bookmark-outline" },
-            { id: "articles", label: `Articles (${savedArticles.length})`, icon: "newspaper-outline" },
             { id: "collections", label: `Collections (${collections.length})`, icon: "folder-open-outline" },
           ].map((tab) => {
             const isActive = activeTab === tab.id;

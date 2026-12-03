@@ -43,12 +43,19 @@ export default function TrueCostScreen({ navigation, route }) {
     [presets, initialCat]
   );
 
+  const incomingProducts = Array.isArray(route?.params?.products) && route.params.products.length > 0
+    ? route.params.products
+    : null;
+
   const [years, setYears] = useState(initialPreset.request.ownership_years);
   const [electricityRate, setElectricityRate] = useState(
     String(initialPreset.request.electricity_rate_per_kwh || 8)
   );
   const [products, setProducts] = useState(() =>
-    initialPreset.request.products.map((p) => ({ ...p, _isPreset: true }))
+    (incomingProducts || initialPreset.request.products).map((p) => ({
+      ...p,
+      _costedName: String(p.name || "").trim().toLowerCase(),
+    }))
   );
 
   const switchCategory = (nextCat) => {
@@ -57,28 +64,70 @@ export default function TrueCostScreen({ navigation, route }) {
     const preset = presets.find((p) => p.category === nextCat) || presets[0];
     setYears(preset.request.ownership_years);
     setElectricityRate(String(preset.request.electricity_rate_per_kwh || 8));
-    setProducts(preset.request.products.map((p) => ({ ...p, _isPreset: true })));
+    setProducts(
+      preset.request.products.map((p) => ({
+        ...p,
+        _costedName: String(p.name || "").trim().toLowerCase(),
+      }))
+    );
+  };
+
+  const handleYearsChange = (nextYears) => {
+    Haptics.selectionAsync();
+    setYears(nextYears);
+    // Changing ownership horizon invalidates prior smartphone resale estimates so stale values are not reused
+    if (category === COST_CATEGORIES.SMARTPHONE) {
+      setProducts((prev) =>
+        prev.map((item) => ({
+          ...item,
+          estimated_resale_value: undefined,
+        }))
+      );
+    }
+  };
+
+  const namesShareSignificantOverlap = (a = "", b = "") => {
+    const tokA = a.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
+    const tokB = b.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
+    if (tokA.length === 0 || tokB.length === 0) return false;
+    const shared = tokA.filter((t) => tokB.includes(t)).length;
+    return shared / Math.max(tokA.length, tokB.length) >= 0.5;
   };
 
   const updateProductField = (index, field, rawValue) => {
     setProducts((prev) =>
       prev.map((item, idx) => {
         if (idx !== index) return item;
-        // When a user renames an illustrative preset to a different product, clear stale preset assumptions
-        // so unrelated purchase prices, kWh, or resale values are never silently carried over.
-        if (field === "name" && item._isPreset) {
+        // Whenever a user renames a product to a different model (even after editing preset fields),
+        // clear stale cost assumptions so unrelated purchase prices, kWh, or resale values are never retained.
+        if (field === "name") {
+          const nextTrim = String(rawValue || "").trim().toLowerCase();
+          const prevCosted = item._costedName || "";
+          const hasCosts = Boolean(
+            item.purchase_price || item.annual_kwh || item.estimated_resale_value
+          );
+          if (
+            hasCosts &&
+            prevCosted &&
+            (nextTrim === "" || !namesShareSignificantOverlap(prevCosted, nextTrim))
+          ) {
+            return {
+              id: `custom-${idx}`,
+              name: rawValue,
+              purchase_price: 0,
+              annual_kwh: 0,
+              _costedName: "",
+            };
+          }
           return {
-            id: `custom-${idx}`,
+            ...item,
             name: rawValue,
-            purchase_price: 0,
-            annual_kwh: 0,
-            _isPreset: false,
           };
         }
         return {
           ...item,
-          _isPreset: false,
-          [field]: field === "name" ? rawValue : parseNum(rawValue),
+          _costedName: String(item.name || "").trim().toLowerCase(),
+          [field]: parseNum(rawValue),
         };
       })
     );
@@ -234,10 +283,7 @@ export default function TrueCostScreen({ navigation, route }) {
               return (
                 <TouchableOpacity
                   key={yr}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    setYears(yr);
-                  }}
+                  onPress={() => handleYearsChange(yr)}
                   style={[
                     styles.yearChip,
                     {

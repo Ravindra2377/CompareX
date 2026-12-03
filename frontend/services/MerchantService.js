@@ -339,27 +339,8 @@ export function buildDeterministicOffers({
   const nowIso = new Date().toISOString();
 
   if (mfg) {
-    let mfgUrl = mfg.buildUrl(fullModel);
-    let linkType = "official_store";
-    let actionLabel = "Official store";
-    let listingVerified = false;
-    let verifiedAt = "";
-
-    if (
-      officialUrl &&
-      officialTitle &&
-      validateMerchantUrl(officialUrl) &&
-      officialUrl.toLowerCase().includes(mfg.domain) &&
-      isDirectProductUrl(officialUrl) &&
-      validateExactVariantMatch(fullModel, officialTitle)
-    ) {
-      mfgUrl = officialUrl;
-      linkType = "verified_product";
-      actionLabel = "View product";
-      listingVerified = true;
-      verifiedAt = nowIso;
-    }
-
+    // Local fallback NEVER upgrades a link to "verified_product" based on client-side URL/title heuristics.
+    const mfgUrl = mfg.buildUrl(fullModel);
     if (validateMerchantUrl(mfgUrl)) {
       offers.push({
         merchant_id: "manufacturer",
@@ -369,13 +350,12 @@ export function buildDeterministicOffers({
         exact_variant: fullModel,
         domain: mfg.domain,
         url: mfgUrl,
-        link_type: linkType,
-        action_label: actionLabel,
-        listing_verified: listingVerified,
+        link_type: "official_store",
+        action_label: "Official store",
+        listing_verified: false,
         price_verified: false,
         is_affiliate: false,
         generated_at: nowIso,
-        ...(verifiedAt ? { verified_at: verifiedAt } : {}),
       });
     }
   }

@@ -10,7 +10,7 @@ import { WebView } from "react-native-webview";
 import { Ionicons } from "../components/Icon";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { COLORS, SPACING, SHADOWS } from "../config/theme";
-import LocationService from "../services/LocationService";
+import { useTheme } from "../context/ThemeContext";
 import * as Haptics from "expo-haptics";
 
 const InAppBrowser = ({ navigation, route }) => {
@@ -76,11 +76,6 @@ const InAppBrowser = ({ navigation, route }) => {
     }
   })();
 
-  // Get location injection script for this platform's WebView
-  const locationScript = platform
-    ? LocationService.getFullInjectionScript(platform)
-    : LocationService.getGeolocationInjectionScript();
-
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.container, { backgroundColor: themeColors.background }]}>
@@ -142,9 +137,7 @@ const InAppBrowser = ({ navigation, route }) => {
         cacheEnabled={true}
         sharedCookiesEnabled={true}
         thirdPartyCookiesEnabled={true}
-        geolocationEnabled={true}
         allowsBackForwardNavigationGestures={true}
-        injectedJavaScriptBeforeContentLoaded={locationScript}
         onNavigationStateChange={handleNavigationStateChange}
         onLoadStart={() => setLoading(true)}
         onLoadEnd={() => setLoading(false)}
