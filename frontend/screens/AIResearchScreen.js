@@ -131,7 +131,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       if (raw) {
         try {
           setFeedbackMap(JSON.parse(raw));
-        } catch { }
+        } catch {}
       }
     });
 
@@ -205,7 +205,7 @@ const AIResearchScreen = ({ navigation, route }) => {
           if (m.comparison && m.comparison.comparison_json) {
             try {
               comparisonData = JSON.parse(m.comparison.comparison_json);
-            } catch { }
+            } catch {}
           }
           let keyTakeaways = [];
           let followUps = [];
@@ -214,7 +214,7 @@ const AIResearchScreen = ({ navigation, route }) => {
               const meta = JSON.parse(m.metadata_json);
               if (Array.isArray(meta.key_takeaways)) keyTakeaways = meta.key_takeaways;
               if (Array.isArray(meta.follow_up_questions)) followUps = meta.follow_up_questions;
-            } catch { }
+            } catch {}
           }
           return {
             id: `ai-${m.id || Math.random()}`,
@@ -293,7 +293,7 @@ const AIResearchScreen = ({ navigation, route }) => {
         ...prev,
         [msgId]: prev[msgId] === type ? null : type,
       };
-      AsyncStorage.setItem("comparez_response_feedback", JSON.stringify(updated)).catch(() => { });
+      AsyncStorage.setItem("comparez_response_feedback", JSON.stringify(updated)).catch(() => {});
       return updated;
     });
   };
@@ -304,7 +304,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setCopiedMsgId(msgId);
       setTimeout(() => setCopiedMsgId(null), 2000);
-    } catch { }
+    } catch {}
   };
 
   const handleSend = async (textToSend, options = {}) => {
@@ -349,7 +349,7 @@ const AIResearchScreen = ({ navigation, route }) => {
           const updated = [promptText, ...list.filter((q) => q.toLowerCase() !== promptText.toLowerCase())].slice(0, 15);
           await AsyncStorage.setItem(historyKey, JSON.stringify(updated));
         }
-      } catch { }
+      } catch {}
     }
 
     const conversationHistory = [
@@ -426,7 +426,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                 query: identifiedName,
                 category: visualResult.category || identified.category,
               });
-            } catch { }
+            } catch {}
           }
 
           let summary = visualResult.recommendation || visualResult.summary || "";
@@ -440,8 +440,8 @@ const AIResearchScreen = ({ navigation, route }) => {
               const priceText = identified.best_price && identified.best_price > 0
                 ? `\n\n**Official Benchmark Price:** ₹${identified.best_price.toLocaleString("en-IN")}`
                 : (visualResult.observed_price && visualResult.observed_price > 0
-                  ? `\n\n**Observed Price:** ₹${visualResult.observed_price.toLocaleString("en-IN")}`
-                  : "");
+                    ? `\n\n**Observed Price:** ₹${visualResult.observed_price.toLocaleString("en-IN")}`
+                    : "");
               summary = `### Visual Identification: ${identifiedName || "Product Identified"}\n\n${identified.overview || visualResult.summary || "Identified using CompareZ Visual Shopping Intelligence."}${priceText}`;
             }
           }
@@ -569,7 +569,7 @@ const AIResearchScreen = ({ navigation, route }) => {
                 result.verifiedProducts = compliant.slice(0, 3);
               }
             }
-          } catch { }
+          } catch {}
         }
       }
 
@@ -708,7 +708,7 @@ const AIResearchScreen = ({ navigation, route }) => {
       await Share.share({
         message: `${summaryText}\n\n— Researched via CompareZ AI (India)`,
       });
-    } catch { }
+    } catch {}
   };
 
   const openSourceUrl = (url) => {
@@ -1124,8 +1124,8 @@ const AIResearchScreen = ({ navigation, route }) => {
                               {aiData.visualAnalysis.mode === "label" || aiData.visualAnalysis.mode === "label_scan"
                                 ? "SMART LABEL SCANNER"
                                 : aiData.visualAnalysis.mode === "screenshot" || aiData.visualAnalysis.mode === "screenshot_check"
-                                  ? "SCREENSHOT INTELLIGENCE"
-                                  : "VISUAL PRODUCT RECOGNITION"}
+                                ? "SCREENSHOT INTELLIGENCE"
+                                : "VISUAL PRODUCT RECOGNITION"}
                             </Text>
                           </View>
 
@@ -1571,8 +1571,8 @@ const AIResearchScreen = ({ navigation, route }) => {
                           backgroundColor: isDone
                             ? themeColors.primary
                             : isCurrent
-                              ? `${themeColors.primary}20`
-                              : themeColors.paper,
+                            ? `${themeColors.primary}20`
+                            : themeColors.paper,
                           borderColor: isCurrent ? themeColors.primary : themeColors.line,
                           borderWidth: isCurrent ? 2 : 1,
                         },
