@@ -217,37 +217,37 @@ const HomeScreen = ({ navigation }) => {
   const latestSearch = recentSearches[0];
   const savingsRadar = latestSearch
     ? {
-        eyebrow: "READY TO RECHECK",
-        icon: "time-outline",
-        title: latestSearch,
-        description:
-          "Prices can change between stores. Run a fresh comparison before you buy.",
-        actionLabel: "Compare again",
-        meta: "",
-        onPress: () =>
-          navigation.navigate("Search", { query: latestSearch }),
-      }
+      eyebrow: "READY TO RECHECK",
+      icon: "time-outline",
+      title: latestSearch,
+      description:
+        "Prices can change between stores. Run a fresh comparison before you buy.",
+      actionLabel: "Compare again",
+      meta: "",
+      onPress: () =>
+        navigation.navigate("Search", { query: latestSearch }),
+    }
     : wishlist.length > 0
       ? {
-          eyebrow: "SAVED FOR LATER",
-          icon: "comparez-wishlist",
-          title: `${wishlist.length} saved product${wishlist.length === 1 ? "" : "s"}`,
-          description:
-            "Review your saved products and compare their current store prices.",
-          actionLabel: "Review wishlist",
-          meta: "Ready to compare",
-          onPress: () => navigation.navigate("Likes"),
-        }
+        eyebrow: "SAVED FOR LATER",
+        icon: "comparez-wishlist",
+        title: `${wishlist.length} saved product${wishlist.length === 1 ? "" : "s"}`,
+        description:
+          "Review your saved products and compare their current store prices.",
+        actionLabel: "Review wishlist",
+        meta: "Ready to compare",
+        onPress: () => navigation.navigate("Likes"),
+      }
       : {
-          eyebrow: "START YOUR RADAR",
-          icon: "comparez-search",
-          title: "Make your first comparison",
-          description:
-            "Search for a product once and your next useful price check will appear here.",
-          actionLabel: "Find a product",
-          meta: "Start here",
-          onPress: () => navigation.navigate("Search"),
-        };
+        eyebrow: "START YOUR RADAR",
+        icon: "comparez-search",
+        title: "Make your first comparison",
+        description:
+          "Search for a product once and your next useful price check will appear here.",
+        actionLabel: "Find a product",
+        meta: "Start here",
+        onPress: () => navigation.navigate("Search"),
+      };
 
   const openSavingsRadar = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

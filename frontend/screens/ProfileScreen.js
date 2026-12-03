@@ -13,8 +13,6 @@ import { Ionicons } from "../components/Icon";
 import { AuthContext } from "../context/AuthContext";
 import { SPACING, RADIUS, FONTS } from "../config/theme";
 import { useTheme } from "../context/ThemeContext";
-import LocationService from "../services/LocationService";
-import LocationPickerModal from "../components/LocationPickerModal";
 import BrandHeader from "../components/BrandHeader";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
@@ -47,17 +45,6 @@ const ProfileScreen = () => {
   const navigation = useNavigation();
   const { themeColors, isDark, themeMode, toggleTheme } = useTheme();
   const [aiMemoryEnabled, setAiMemoryEnabled] = useState(true);
-
-  const [locationCity, setLocationCity] = useState("");
-  const [locationPincode, setLocationPincode] = useState("");
-  const [locationEditing, setLocationEditing] = useState(false);
-
-  useEffect(() => {
-    LocationService.init().then((loc) => {
-      setLocationCity(loc.city || "");
-      setLocationPincode(loc.pincode || "");
-    });
-  }, []);
 
   useEffect(() => {
     DiscoverService.getPreferences().then((prefs) => {
@@ -97,32 +84,14 @@ const ProfileScreen = () => {
     );
   };
 
-  const saveLocation = async () => {
-    if (!locationPincode || locationPincode.length < 5) {
-      Alert.alert("Invalid Pincode", "Please enter a valid pincode.");
-      return;
-    }
-    await LocationService.setLocation({
-      latitude: LocationService.getLocation().latitude,
-      longitude: LocationService.getLocation().longitude,
-      city: locationCity,
-      pincode: locationPincode,
-    });
-    setLocationEditing(false);
-    Alert.alert(
-      "Location Saved",
-      "Your delivery location has been updated. New searches will use this location.",
-    );
-  };
-
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={[styles.container, { backgroundColor: themeColors.paper }]}>
         <BrandHeader
-          city={locationCity}
-          pincode={locationPincode}
-          onLocationPress={() => setLocationEditing(true)}
           editorial
+          showBack
+          showProfile={false}
+          onBackPress={() => navigation.goBack()}
         />
 
         <ScrollView showsVerticalScrollIndicator={false}>
@@ -130,7 +99,7 @@ const ProfileScreen = () => {
           <View style={{ paddingHorizontal: SPACING.xl, paddingTop: 14, marginBottom: 16 }}>
             <Text style={[FONTS.editorialBold, { fontSize: 27, color: themeColors.ink }]}>Your account</Text>
             <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, marginTop: 3 }]}>
-              Your account, preferences, and connected services.
+              Your account, privacy controls, and purchase preferences.
             </Text>
           </View>
 
@@ -154,37 +123,6 @@ const ProfileScreen = () => {
               <Text style={[styles.identityEmail, { color: themeColors.inkSoft }]}>{user?.email || "No email provided"}</Text>
             </View>
           </View>
-
-          {/* Location Settings */}
-          <Text style={[styles.groupLabel, { color: themeColors.inkSoft }]}>DELIVERY</Text>
-          <TouchableOpacity
-            style={[styles.menuItem, styles.locationCard, { backgroundColor: themeColors.card, borderColor: themeColors.line, borderWidth: 1 }]}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              setLocationEditing(true);
-            }}
-            activeOpacity={0.7}
-          >
-            <View style={[styles.locationIconWrap, { backgroundColor: themeColors.tomatoSoft }]}>
-              <Ionicons name="location" size={18} color={themeColors.tomato} />
-            </View>
-            <View style={styles.menuInfo}>
-              <Text style={[FONTS.uiBodyBold, { fontSize: 13.5, color: themeColors.ink }]}>Delivery location</Text>
-              <Text style={[FONTS.uiBody, { fontSize: 11.5, color: themeColors.inkSoft, marginTop: 2 }]}>
-                {locationCity || "Not set"} • {locationPincode || "—"}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={themeColors.inkFaint} />
-          </TouchableOpacity>
-
-          <LocationPickerModal
-            visible={locationEditing}
-            onClose={() => setLocationEditing(false)}
-            onSave={({ city, pincode }) => {
-              setLocationCity(city);
-              setLocationPincode(pincode);
-            }}
-          />
 
           {/* Settings Section */}
           <Text style={[styles.groupLabel, { color: themeColors.inkSoft }]}>SETTINGS & SUPPORT</Text>

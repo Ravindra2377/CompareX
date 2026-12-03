@@ -99,14 +99,8 @@ const LibraryScreen = ({ navigation }) => {
       const prods = await ProductIntelligenceService.getSavedProducts();
       setSavedProducts(prods || []);
 
-      const bookmarkIds = await DiscoverService.getBookmarks();
-      if (bookmarkIds && bookmarkIds.length > 0) {
-        const articlePromises = bookmarkIds.map((id) => DiscoverService.getArticle(id));
-        const resolved = await Promise.all(articlePromises);
-        setSavedArticles(resolved.filter(Boolean));
-      } else {
-        setSavedArticles([]);
-      }
+      // Discover news feed & bookmarks retired in V10.7.1 — never call retired /ai/discover/bookmarks endpoints
+      setSavedArticles([]);
 
       // Load purchase plans / collections isolated by account (no forced demo data)
       const colKey = await getAccountCollectionsKey();
@@ -121,9 +115,7 @@ const LibraryScreen = ({ navigation }) => {
 
   const deleteSavedArticle = async (id) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const updated = savedArticles.filter((item) => item.id !== id);
-    setSavedArticles(updated);
-    await DiscoverService.toggleBookmark(id);
+    setSavedArticles((prev) => prev.filter((item) => item.id !== id));
   };
 
   const deleteConversation = async (id) => {
@@ -358,7 +350,7 @@ const LibraryScreen = ({ navigation }) => {
     } else if (it.type === "comparison") {
       navigation.navigate("ProductComparison", { productIds: it.productIds || [] });
     } else if (it.type === "article") {
-      navigation.navigate("DiscoverArticle", { articleId: it.id, article: it });
+      navigation.navigate("AIResearch", { initialQuery: it.title || "Product research" });
     } else {
       navigation.navigate("AIResearch", { initialQuery: it.title || it.subtitle || "Purchase research" });
     }
@@ -1041,7 +1033,7 @@ const LibraryScreen = ({ navigation }) => {
               </View>
 
               <TouchableOpacity
-                onPress={() => navigation.navigate("DiscoverArticle", { article: item, articleId: item.id })}
+                onPress={() => navigation.navigate("AIResearch", { initialQuery: item.title || "Product research" })}
               >
                 <Text style={[FONTS.uiBodyBold, { fontSize: 16, color: themeColors.ink, marginTop: 8 }]}>
                   {item.title}
@@ -1067,14 +1059,14 @@ const LibraryScreen = ({ navigation }) => {
               <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
                 {normalizedQuery
                   ? `No saved articles matched "${searchQuery}".`
-                  : "Bookmark guides and consumer intelligence articles from Discover to read them anytime."}
+                  : "Save product research and comparisons to review them anytime."}
               </Text>
               <TouchableOpacity
-                style={[styles.primaryActionBtn, { backgroundColor: "#8B5CF6" }]}
-                onPress={() => (normalizedQuery ? setSearchQuery("") : navigation.navigate("Discover"))}
+                style={[styles.primaryActionBtn, { backgroundColor: themeColors.primary }]}
+                onPress={() => (normalizedQuery ? setSearchQuery("") : navigation.navigate("Compare"))}
               >
                 <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
-                  {normalizedQuery ? "Clear Search" : "Open Discover"}
+                  {normalizedQuery ? "Clear Search" : "Compare Products"}
                 </Text>
               </TouchableOpacity>
             </View>

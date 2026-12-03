@@ -26,11 +26,12 @@ func TestValidateExactVariantMatch_PreventsVariantAndStorageSubstitution(t *test
 	assert.True(t, ValidateExactVariantMatch("iPhone 18 Pro Max", "Apple iPhone 18 Pro Max 256GB"))
 	assert.True(t, ValidateExactVariantMatch("Apple iPhone 15 128GB", "Apple iPhone 15 (128GB) Blue"))
 
-	// Never substitute different generations, variants, or conflicting storage capacities
+	// Never substitute different generations, variants, or conflicting/missing storage capacities
 	assert.False(t, ValidateExactVariantMatch("iPhone 15", "Apple iPhone 16 (128GB)"))
 	assert.False(t, ValidateExactVariantMatch("iPhone 18 Pro", "Apple iPhone 18 Pro Max"))
 	assert.False(t, ValidateExactVariantMatch("Samsung Galaxy S25", "Samsung Galaxy S25 Ultra"))
 	assert.False(t, ValidateExactVariantMatch("Apple iPhone 15 256GB", "Apple iPhone 15 128GB"))
+	assert.False(t, ValidateExactVariantMatch("Apple iPhone 15 256GB", "Apple iPhone 15 - Black"))
 }
 
 func TestValidateListingIdentity_SeparatesDomainValidationFromListingVerification(t *testing.T) {

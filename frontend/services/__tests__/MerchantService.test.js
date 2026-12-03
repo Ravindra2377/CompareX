@@ -30,6 +30,7 @@ describe("MerchantService (V10.6.1 Where to Buy QA)", () => {
 
     expect(validateExactVariantMatch("Apple iPhone 15 128GB", "Apple iPhone 15 (128GB) Blue")).toBe(true);
     expect(validateExactVariantMatch("Apple iPhone 15 256GB", "Apple iPhone 15 (128GB) Blue")).toBe(false);
+    expect(validateExactVariantMatch("Apple iPhone 15 256GB", "Apple iPhone 15 - Blue")).toBe(false);
     expect(validateExactVariantMatch("Apple iPhone 18 Pro", "Apple iPhone 18 Pro Max")).toBe(false);
   });
 

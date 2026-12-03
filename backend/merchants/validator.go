@@ -167,10 +167,14 @@ func ValidateExactVariantMatch(requested, candidate string) bool {
 		}
 	}
 
-	// 2. Storage variant parity when the requested query specifies a storage size (e.g. 128GB vs 256GB)
+	// 2. Storage variant parity when the requested query specifies a storage size (e.g. 128GB vs 256GB).
+	// If the user explicitly requested a storage size, a listing that omits storage MUST NOT pass as an exact match.
 	reqStorage := ExtractStorageTokens(reqLower)
 	candStorage := ExtractStorageTokens(candLower)
-	if len(reqStorage) > 0 && len(candStorage) > 0 {
+	if len(reqStorage) > 0 {
+		if len(candStorage) == 0 {
+			return false
+		}
 		for _, rs := range reqStorage {
 			found := false
 			for _, cs := range candStorage {

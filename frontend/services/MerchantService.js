@@ -230,8 +230,8 @@ export function validateExactVariantMatch(requested = "", candidate = "") {
     Array.from(str.matchAll(/\b(\d+)\s*(gb|tb)\b/gi)).map((m) => `${m[1]}${m[2].toLowerCase()}`);
   const reqStorage = extractStorage(reqLower);
   const candStorage = extractStorage(candLower);
-  if (reqStorage.length > 0 && candStorage.length > 0) {
-    if (!reqStorage.every((rs) => candStorage.includes(rs))) {
+  if (reqStorage.length > 0) {
+    if (candStorage.length === 0 || !reqStorage.every((rs) => candStorage.includes(rs))) {
       return false;
     }
   }

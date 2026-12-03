@@ -38,12 +38,12 @@ func GetMerchantOffers(c echo.Context) error {
 	if strings.TrimSpace(req.ProductID) == "" {
 		req.ProductID = strings.TrimSpace(c.QueryParam("product_id"))
 	}
-	if strings.TrimSpace(req.OfficialURL) == "" {
-		req.OfficialURL = strings.TrimSpace(c.QueryParam("official_url"))
-	}
-	if strings.TrimSpace(req.OfficialTitle) == "" {
-		req.OfficialTitle = strings.TrimSpace(c.QueryParam("official_title"))
-	}
+
+	// SECURITY (V10.7.1): Never trust client-supplied verification flags, prices, or official URLs.
+	// Verified listings and live prices may only originate from server-side authorized merchant providers.
+	req.VerifiedListings = nil
+	req.OfficialURL = ""
+	req.OfficialTitle = ""
 
 	// If only a product_id was supplied, resolve its name/brand/category from the local catalog
 	if strings.TrimSpace(req.Query) == "" && strings.TrimSpace(req.ProductID) != "" {
