@@ -14,6 +14,7 @@ import TrueCostCard from "../components/TrueCostCard";
 import WhereToBuy from "../components/WhereToBuy";
 import { useTheme } from "../context/ThemeContext";
 import { FONTS, RADIUS } from "../config/theme";
+import LocationService from "../services/LocationService";
 import DecisionService, {
   COST_CATEGORIES,
   calculateTrueCostLocal,
@@ -47,9 +48,11 @@ export default function TrueCostScreen({ navigation, route }) {
     ? route.params.products
     : null;
 
+  const regionalTariff = useMemo(() => LocationService.getRegionalTariff(), []);
+
   const [years, setYears] = useState(initialPreset.request.ownership_years);
   const [electricityRate, setElectricityRate] = useState(
-    String(initialPreset.request.electricity_rate_per_kwh || 8)
+    String(regionalTariff?.rate || initialPreset.request.electricity_rate_per_kwh || 8)
   );
   const [products, setProducts] = useState(() =>
     (incomingProducts || initialPreset.request.products).map((p) => ({
@@ -86,31 +89,26 @@ export default function TrueCostScreen({ navigation, route }) {
     }
   };
 
-  const namesShareSignificantOverlap = (a = "", b = "") => {
-    const tokA = a.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
-    const tokB = b.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
-    if (tokA.length === 0 || tokB.length === 0) return false;
-    const shared = tokA.filter((t) => tokB.includes(t)).length;
-    return shared / Math.max(tokA.length, tokB.length) >= 0.5;
-  };
+  const normalizeProductIdentity = (name = "") =>
+    String(name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
 
   const updateProductField = (index, field, rawValue) => {
     setProducts((prev) =>
       prev.map((item, idx) => {
         if (idx !== index) return item;
-        // Whenever a user renames a product to a different model (even after editing preset fields),
-        // clear stale cost assumptions so unrelated purchase prices, kWh, or resale values are never retained.
+        // Require exact normalized product identity to retain cost assumptions.
+        // Changing e.g. "Apple iPhone 15 Pro" -> "Apple iPhone 16 Pro" clears stale cost data.
         if (field === "name") {
-          const nextTrim = String(rawValue || "").trim().toLowerCase();
-          const prevCosted = item._costedName || "";
+          const nextKey = normalizeProductIdentity(rawValue);
+          const prevKey = normalizeProductIdentity(item._costedName || "");
           const hasCosts = Boolean(
             item.purchase_price || item.annual_kwh || item.estimated_resale_value
           );
-          if (
-            hasCosts &&
-            prevCosted &&
-            (nextTrim === "" || !namesShareSignificantOverlap(prevCosted, nextTrim))
-          ) {
+          if (hasCosts && prevKey && nextKey !== prevKey) {
             return {
               id: `custom-${idx}`,
               name: rawValue,
@@ -126,7 +124,7 @@ export default function TrueCostScreen({ navigation, route }) {
         }
         return {
           ...item,
-          _costedName: String(item.name || "").trim().toLowerCase(),
+          _costedName: item.name,
           [field]: parseNum(rawValue),
         };
       })
@@ -309,29 +307,45 @@ export default function TrueCostScreen({ navigation, route }) {
           </View>
 
           {isAC && (
-            <View style={styles.rateRow}>
-              <Text
-                style={[
-                  FONTS.uiBody,
-                  { fontSize: 13, color: themeColors.ink || themeColors.textPrimary, flex: 1 },
-                ]}
-              >
-                Electricity tariff (₹ / kWh)
-              </Text>
-              <TextInput
-                value={electricityRate}
-                onChangeText={setElectricityRate}
-                keyboardType="numeric"
-                style={[
-                  styles.smallInput,
-                  {
-                    color: themeColors.ink || themeColors.textPrimary,
-                    borderColor: themeColors.line || themeColors.border,
-                    backgroundColor: themeColors.paper || themeColors.background,
-                  },
-                ]}
-              />
-            </View>
+            <>
+              <View style={styles.rateRow}>
+                <Text
+                  style={[
+                    FONTS.uiBody,
+                    { fontSize: 13, color: themeColors.ink || themeColors.textPrimary, flex: 1 },
+                  ]}
+                >
+                  Electricity tariff (₹ / kWh)
+                </Text>
+                <TextInput
+                  value={electricityRate}
+                  onChangeText={setElectricityRate}
+                  keyboardType="numeric"
+                  style={[
+                    styles.smallInput,
+                    {
+                      color: themeColors.ink || themeColors.textPrimary,
+                      borderColor: themeColors.line || themeColors.border,
+                      backgroundColor: themeColors.paper || themeColors.background,
+                    },
+                  ]}
+                />
+              </View>
+              {regionalTariff?.note ? (
+                <Text
+                  style={[
+                    FONTS.uiBody,
+                    {
+                      fontSize: 11,
+                      color: themeColors.inkFaint || themeColors.textTertiary,
+                      marginTop: 6,
+                    },
+                  ]}
+                >
+                  {regionalTariff.note}
+                </Text>
+              ) : null}
+            </>
           )}
         </View>
 

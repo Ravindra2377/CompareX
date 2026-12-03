@@ -2,13 +2,64 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const LOCATION_STORAGE_KEY = "@CompareZ_location";
 
-// Default: Bangalore coordinates
 const DEFAULT_LOCATION = {
-  latitude: 12.9716,
-  longitude: 77.5946,
-  city: "Bengaluru",
-  pincode: "560001",
+  latitude: null,
+  longitude: null,
+  city: "",
+  pincode: "",
 };
+
+const REGIONAL_TARIFF_TABLE = [
+  {
+    match: /hyderabad|secunderabad|telangana|warangal/i,
+    pinPrefix: "50",
+    region: "Telangana",
+    rate: 8.0,
+    climate: "Hot & semi-arid summer climate",
+  },
+  {
+    match: /bengaluru|bangalore|mysuru|karnataka/i,
+    pinPrefix: "56",
+    region: "Karnataka",
+    rate: 7.5,
+    climate: "Moderate tropical climate",
+  },
+  {
+    match: /mumbai|pune|nagpur|thane|maharashtra/i,
+    pinPrefix: "40",
+    region: "Maharashtra",
+    rate: 9.5,
+    climate: "Warm & humid coastal/inland climate",
+  },
+  {
+    match: /delhi|new delhi|noida|gurgaon|gurugram|ncr/i,
+    pinPrefix: "11",
+    region: "Delhi NCR",
+    rate: 7.0,
+    climate: "Extreme summer heat",
+  },
+  {
+    match: /chennai|coimbatore|madurai|tamil nadu/i,
+    pinPrefix: "60",
+    region: "Tamil Nadu",
+    rate: 6.5,
+    climate: "Hot & humid coastal climate",
+  },
+  {
+    match: /kolkata|howrah|west bengal/i,
+    pinPrefix: "70",
+    region: "West Bengal",
+    rate: 7.5,
+    climate: "Humid subtropical climate",
+  },
+  {
+    match: /ahmedabad|surat|vadodara|gujarat/i,
+    pinPrefix: "38",
+    region: "Gujarat",
+    rate: 7.0,
+    climate: "Hot & dry summer climate",
+  },
+];
 
 class LocationService {
   constructor() {
@@ -35,16 +86,17 @@ class LocationService {
   }
 
   hasLocationSet() {
-    return this._location !== null;
+    return Boolean(this._location && (this._location.city || this._location.pincode));
   }
 
-  async setLocation(location) {
+  async setLocation(location = {}) {
     this._location = {
-      latitude: location.latitude,
-      longitude: location.longitude,
-      city: location.city || "",
-      pincode: location.pincode || "",
+      latitude: location.latitude ?? null,
+      longitude: location.longitude ?? null,
+      city: String(location.city || "").trim(),
+      pincode: String(location.pincode || "").trim(),
     };
+    this._loaded = true;
     try {
       await AsyncStorage.setItem(
         LOCATION_STORAGE_KEY,
@@ -56,171 +108,43 @@ class LocationService {
     return this._location;
   }
 
-  /**
-   * Returns JS to inject BEFORE page content loads.
-   * Overrides navigator.geolocation so platforms auto-detect delivery area.
-   */
-  getGeolocationInjectionScript() {
-    const loc = this.getLocation();
-    return `
-      (function() {
-        var lat = ${loc.latitude};
-        var lng = ${loc.longitude};
-        
-        // Override geolocation API
-        if (navigator.geolocation) {
-          navigator.geolocation.getCurrentPosition = function(success, error, options) {
-            if (success) {
-              success({
-                coords: {
-                  latitude: lat,
-                  longitude: lng,
-                  accuracy: 10,
-                  altitude: null,
-                  altitudeAccuracy: null,
-                  heading: null,
-                  speed: null
-                },
-                timestamp: Date.now()
-              });
-            }
-          };
-          navigator.geolocation.watchPosition = function(success, error, options) {
-            if (success) {
-              success({
-                coords: {
-                  latitude: lat,
-                  longitude: lng,
-                  accuracy: 10,
-                  altitude: null,
-                  altitudeAccuracy: null,
-                  heading: null,
-                  speed: null
-                },
-                timestamp: Date.now()
-              });
-            }
-            return 1;
-          };
-          navigator.geolocation.clearWatch = function() {};
-        }
-        true;
-      })();
-    `;
+  async clearLocation() {
+    this._location = null;
+    try {
+      await AsyncStorage.removeItem(LOCATION_STORAGE_KEY);
+    } catch {}
   }
 
   /**
-   * Returns platform-specific localStorage/cookie injection to pre-set delivery location.
-   * This runs BEFORE the page loads so the platform sees the location immediately.
+   * Returns an editable regional electricity tariff reference (₹/kWh) and climate context
+   * for Local Intelligence (AC True Cost & appliance recommendations).
    */
-  getPlatformLocationScript(platform) {
+  getRegionalTariff(cityOverride, pincodeOverride) {
     const loc = this.getLocation();
-    const lat = loc.latitude;
-    const lng = loc.longitude;
-    const city = loc.city || "Bengaluru";
-    const pincode = loc.pincode || "560001";
+    const city = String(cityOverride ?? loc.city ?? "").trim();
+    const pincode = String(pincodeOverride ?? loc.pincode ?? "").trim();
 
-    switch (platform) {
-      case "Blinkit":
-        return `
-          (function() {
-            try {
-              var blinkitLoc = {
-                latitude: ${lat},
-                longitude: ${lng},
-                address: "${city}",
-                city: "${city}",
-                pincode: "${pincode}",
-                place_id: "blinkit_auto"
-              };
-              var locStr = JSON.stringify(blinkitLoc);
-              localStorage.setItem('__blinkit_location__', locStr);
-              localStorage.setItem('__blinkit_hc_location__', locStr);
-              localStorage.setItem('location', locStr);
-              localStorage.setItem('lat', '${lat}');
-              localStorage.setItem('lng', '${lng}');
-              localStorage.setItem('isLocationPresent', 'true');
-              document.cookie = "gr_1_lat=${lat};path=/;max-age=86400";
-              document.cookie = "gr_1_lng=${lng};path=/;max-age=86400";
-              document.cookie = "gr_1_locality=${city};path=/;max-age=86400";
-            } catch(e) {}
-            true;
-          })();
-        `;
-
-      case "Zepto":
-        return `
-          (function() {
-            try {
-              var zeptoLoc = {
-                lat: ${lat},
-                lng: ${lng},
-                city: "${city}",
-                pincode: "${pincode}",
-                address: "${city}"
-              };
-              localStorage.setItem('user-position', JSON.stringify(zeptoLoc));
-              localStorage.setItem('userPosition', JSON.stringify(zeptoLoc));
-              document.cookie = "user_lat=${lat};path=/;max-age=86400";
-              document.cookie = "user_lng=${lng};path=/;max-age=86400";
-            } catch(e) {}
-            true;
-          })();
-        `;
-
-      case "BigBasket":
-        return `
-          (function() {
-            try {
-              document.cookie = "bb_lat=${lat};path=/;max-age=86400";
-              document.cookie = "bb_lng=${lng};path=/;max-age=86400";
-              document.cookie = "_bb_pin=${pincode};path=/;max-age=86400";
-              document.cookie = "bb_city=${city};path=/;max-age=86400";
-              localStorage.setItem('bb_location', JSON.stringify({
-                lat: ${lat}, lng: ${lng}, city: "${city}", pincode: "${pincode}"
-              }));
-            } catch(e) {}
-            true;
-          })();
-        `;
-
-      case "Amazon":
-        return `
-          (function() {
-            try {
-              document.cookie = "ubid-acbin=;path=/;max-age=86400";
-              document.cookie = "session-id=;path=/;max-age=86400";
-              localStorage.setItem('pincode', '${pincode}');
-            } catch(e) {}
-            true;
-          })();
-        `;
-
-      case "Flipkart":
-        return `
-          (function() {
-            try {
-              document.cookie = "vp=${pincode};path=/;max-age=86400";
-              localStorage.setItem('pincode', '${pincode}');
-            } catch(e) {}
-            true;
-          })();
-        `;
-
-      default:
-        return "true;";
+    for (const entry of REGIONAL_TARIFF_TABLE) {
+      if ((city && entry.match.test(city)) || (pincode && pincode.startsWith(entry.pinPrefix))) {
+        return {
+          city: city || entry.region,
+          region: entry.region,
+          rate: entry.rate,
+          climate: entry.climate,
+          is_estimate: true,
+          note: `Reference residential tariff for ${city || entry.region} (editable). Actual slabs vary by DISCOM.`,
+        };
+      }
     }
-  }
 
-  /**
-   * Combined injection script (geolocation override + platform location cookies).
-   * Use as `injectedJavaScriptBeforeContentLoaded` in WebView.
-   */
-  getFullInjectionScript(platform) {
-    return (
-      this.getGeolocationInjectionScript() +
-      this.getPlatformLocationScript(platform)
-    );
+    return {
+      city: city || "India",
+      region: city || "India",
+      rate: 8.0,
+      climate: "General Indian residential usage",
+      is_estimate: true,
+      note: "Default ₹8.0/kWh residential reference (editable). Actual tariffs depend on your electricity provider and slab.",
+    };
   }
 }
 

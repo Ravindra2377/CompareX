@@ -101,7 +101,14 @@ export function calculateTrueCostLocal(req = {}) {
       { key: "battery", label: "Battery replacement", amount: battery, is_estimate: p?.battery_replacement_cost === undefined, basis: `Over ${years} yrs` },
       { key: "repairs", label: "Repair allowance", amount: repairs, is_estimate: p?.expected_repair_cost === undefined, basis: "Screen/minor repair allowance" },
       { key: "accessories", label: "Accessories", amount: accessories, is_estimate: p?.accessories_cost === undefined, basis: "Case, screen guard & charger" },
-      { key: "resale_value", label: "Estimated resale value", amount: -resale, is_credit: true, is_estimate: p?.estimated_resale_value === undefined, basis: `After ${years} yrs` },
+      {
+        key: "resale_value",
+        label: resale > 0 ? "Estimated resale value" : "Estimated resale (not entered)",
+        amount: -resale,
+        is_credit: true,
+        is_estimate: p?.estimated_resale_value === undefined,
+        basis: p?.estimated_resale_value === undefined ? "Not entered (treated as ₹0 credit)" : `After ${years} yrs`,
+      },
     ];
 
     const grossCost = roundINR(purchase + battery + repairs + accessories);

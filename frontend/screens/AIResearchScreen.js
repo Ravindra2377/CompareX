@@ -1371,30 +1371,54 @@ const AIResearchScreen = ({ navigation, route }) => {
                     </ScrollView>
 
                     {(() => {
-                      const costEligible = (aiData.verifiedProducts || []).filter((prod) => {
+                      const classifyCostCategory = (prod) => {
                         const catStr = `${prod.category || ""} ${prod.name || ""}`.toLowerCase();
-                        const isPhone = /smartphone|iphone|galaxy|pixel|oneplus|phone/i.test(catStr);
-                        const isAC = /\bac\b|air conditioner|split ac/i.test(catStr);
-                        return (isPhone || isAC) && Number(prod.benchmark_price) > 0;
-                      });
-                      if (costEligible.length === 0) return null;
-                      const firstCatStr = `${costEligible[0].category || ""} ${costEligible[0].name || ""}`.toLowerCase();
-                      const costCat = /\bac\b|air conditioner|split ac/i.test(firstCatStr)
-                        ? COST_CATEGORIES.AIR_CONDITIONER
-                        : COST_CATEGORIES.SMARTPHONE;
-                      const mappedInputs = costEligible.slice(0, 2).map((prod) => ({
+                        if (/\bac\b|air conditioner|split ac|inverter ac/i.test(catStr)) {
+                          return COST_CATEGORIES.AIR_CONDITIONER;
+                        }
+                        if (/smartphone|iphone|galaxy|pixel|oneplus|phone/i.test(catStr)) {
+                          return COST_CATEGORIES.SMARTPHONE;
+                        }
+                        return null;
+                      };
+
+                      const allTyped = (aiData.verifiedProducts || [])
+                        .map((prod) => ({ prod, cat: classifyCostCategory(prod) }))
+                        .filter((item) => item.cat && Number(item.prod.benchmark_price) > 0);
+                      if (allTyped.length === 0) return null;
+
+                      // Strictly prevent cross-category mixing (never combine ACs and smartphones in one TrueCostCard)
+                      const costCat = allTyped[0].cat;
+                      const costEligible = allTyped
+                        .filter((item) => item.cat === costCat)
+                        .map((item) => item.prod);
+
+                      const extractVerifiedAnnualKwh = (prod) => {
+                        const specs = Array.isArray(prod.specifications) ? prod.specifications : [];
+                        for (const s of specs) {
+                          const text = `${s.feature || ""} ${s.value || ""}`;
+                          const m = text.match(/(\d{3,4}(?:\.\d+)?)\s*(?:kwh|units)\s*(?:\/|\s*per\s*)?(?:yr|year|annum)?/i);
+                          if (m && Number(m[1]) > 0) {
+                            return Number(m[1]);
+                          }
+                        }
+                        return 0; // Never fabricate kWh from star rating or product name
+                      };
+
+                      const regionalTariff = LocationService.getRegionalTariff?.()?.rate || 8;
+                      const mappedInputs = costEligible.slice(0, 4).map((prod) => ({
                         id: prod.id,
                         name: prod.name,
                         brand: prod.brand,
                         purchase_price: Number(prod.benchmark_price) || 0,
                         ...(costCat === COST_CATEGORIES.AIR_CONDITIONER
-                          ? { annual_kwh: /5[\s-]?star/i.test(prod.name) ? 700 : 1000 }
+                          ? { annual_kwh: extractVerifiedAnnualKwh(prod) }
                           : {}),
                       }));
                       const calc = calculateTrueCostLocal({
                         category: costCat,
                         ownership_years: costCat === COST_CATEGORIES.AIR_CONDITIONER ? 5 : 4,
-                        electricity_rate_per_kwh: 8,
+                        electricity_rate_per_kwh: regionalTariff,
                         products: mappedInputs,
                       });
                       return (

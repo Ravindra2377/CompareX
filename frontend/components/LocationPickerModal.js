@@ -94,24 +94,29 @@ const LocationPickerModal = ({ visible, onClose, onSave }) => {
   };
 
   const handleSave = async () => {
-    if (!pincode || pincode.length < 6) {
-      Alert.alert("Invalid Pincode", "Please enter a valid 6-digit pincode.");
+    const cleanCity = String(city || "").trim();
+    const cleanPin = String(pincode || "").trim();
+    if (!cleanCity && !cleanPin) {
+      Alert.alert("Add Region", "Please enter your city or pincode, or tap Auto-Detect.");
+      return;
+    }
+    if (cleanPin && cleanPin.length < 5) {
+      Alert.alert("Invalid Pincode", "Please enter a valid 6-digit pincode or leave it blank.");
       return;
     }
 
     setLoading(true);
     try {
-      // If we detected location, we have coordinates. Otherwise, we just use defaults or previous.
       const currentLoc = LocationService.getLocation();
       await LocationService.setLocation({
         ...currentLoc,
-        city,
-        pincode,
+        city: cleanCity,
+        pincode: cleanPin,
       });
-      onSave && onSave({ city, pincode });
+      onSave && onSave({ city: cleanCity, pincode: cleanPin });
       onClose();
     } catch (error) {
-      Alert.alert("Error", "Failed to save location.");
+      Alert.alert("Error", "Failed to save region.");
     } finally {
       setLoading(false);
     }
@@ -141,8 +146,8 @@ const LocationPickerModal = ({ visible, onClose, onSave }) => {
                 <Ionicons name="location" size={24} color={themeColors.aubergine} />
               </View>
               <View style={styles.headerText}>
-                <Text style={[styles.title, { color: themeColors.ink }]}>Delivery Location</Text>
-                <Text style={[styles.subtitle, { color: themeColors.inkSoft }]}>Set your delivery pincode</Text>
+                <Text style={[styles.title, { color: themeColors.ink }]}>Your Region</Text>
+                <Text style={[styles.subtitle, { color: themeColors.inkSoft }]}>Tailors electricity tariffs, climate & local context</Text>
               </View>
               <TouchableOpacity onPress={onClose} style={[styles.closeBtn, { backgroundColor: themeColors.line }]}>
                 <Ionicons name="close" size={20} color={themeColors.inkSoft} />
@@ -155,7 +160,7 @@ const LocationPickerModal = ({ visible, onClose, onSave }) => {
                 <Ionicons name="business-outline" size={18} color={themeColors.inkSoft} style={styles.inputIcon} />
                 <TextInput
                   style={[styles.input, { color: themeColors.ink }]}
-                  placeholder="City (e.g. Bengaluru)"
+                  placeholder="City (e.g. Hyderabad)"
                   value={city}
                   onChangeText={setCity}
                   placeholderTextColor={themeColors.inkFaint}
@@ -166,7 +171,7 @@ const LocationPickerModal = ({ visible, onClose, onSave }) => {
                 <Ionicons name="pin-outline" size={18} color={themeColors.inkSoft} style={styles.inputIcon} />
                 <TextInput
                   style={[styles.input, { color: themeColors.ink }]}
-                  placeholder="Pincode (e.g. 560001)"
+                  placeholder="Pincode (optional, e.g. 500001)"
                   value={pincode}
                   onChangeText={setPincode}
                   keyboardType="numeric"
@@ -204,7 +209,7 @@ const LocationPickerModal = ({ visible, onClose, onSave }) => {
                     end={{ x: 1, y: 0 }}
                     style={styles.saveGradient}
                   >
-                    <Text style={styles.saveText}>Save Location</Text>
+                    <Text style={styles.saveText}>Save Region</Text>
                   </LinearGradient>
                 )}
               </TouchableOpacity>

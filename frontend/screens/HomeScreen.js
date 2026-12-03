@@ -416,10 +416,10 @@ const HomeScreen = ({ navigation }) => {
                     },
                   ]}
                 >
-                  DISCOVER & RESEARCH
+                  START A PURCHASE DECISION
                 </Text>
                 <TouchableOpacity
-                  onPress={() => navigation.navigate("Discover")}
+                  onPress={() => navigation.navigate("Compare")}
                 >
                   <Text
                     style={[
@@ -427,7 +427,7 @@ const HomeScreen = ({ navigation }) => {
                       { fontSize: 12, color: themeColors.primary },
                     ]}
                   >
-                    Explore all →
+                    Compare products →
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -650,63 +650,55 @@ const HomeScreen = ({ navigation }) => {
                       </TouchableOpacity>
                     ) : null}
                   </View>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel={`${savingsRadar.actionLabel}: ${savingsRadar.title}`}
-                    style={[
-                      styles.radarCard,
-                      { backgroundColor: themeColors.aubergineDeep },
-                    ]}
-                    onPress={openSavingsRadar}
-                    activeOpacity={0.88}
-                  >
-                    <View style={styles.radarGlowLarge} />
-                    <View style={styles.radarGlowSmall} />
-                    <View style={styles.radarTopRow}>
-                      <View style={styles.radarMark}>
-                        <Ionicons
-                          name={savingsRadar.icon}
-                          size={19}
-                          color="#FFFFFF"
-                        />
-                      </View>
-                      <Text style={styles.radarEyebrow}>
-                        {savingsRadar.eyebrow}
+                  {recentSearches.length > 0 ? (
+                    <View style={{ gap: 8 }}>
+                      {recentSearches.slice(0, 4).map((term, idx) => (
+                        <TouchableOpacity
+                          key={`${term}-${idx}`}
+                          activeOpacity={0.8}
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            navigation.navigate("AIResearch", { initialQuery: term });
+                          }}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            padding: 13,
+                            borderRadius: 14,
+                            borderWidth: 1,
+                            backgroundColor: themeColors.card,
+                            borderColor: themeColors.line,
+                          }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", flex: 1, paddingRight: 8 }}>
+                            <Ionicons name="time-outline" size={16} color={themeColors.inkSoft} />
+                            <Text
+                              numberOfLines={1}
+                              style={[FONTS.uiBody, { fontSize: 13.5, color: themeColors.ink, marginLeft: 10, flex: 1 }]}
+                            >
+                              {term}
+                            </Text>
+                          </View>
+                          <Ionicons name="arrow-forward" size={15} color={themeColors.primary} />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  ) : (
+                    <View
+                      style={{
+                        padding: 16,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        backgroundColor: themeColors.card,
+                        borderColor: themeColors.line,
+                      }}
+                    >
+                      <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft }]}>
+                        Your previous purchase decisions and comparisons will appear here.
                       </Text>
                     </View>
-                    <Text
-                      numberOfLines={2}
-                      style={styles.radarTitle}
-                    >
-                      {savingsRadar.title}
-                    </Text>
-                    <Text style={styles.radarDescription}>
-                      {savingsRadar.description}
-                    </Text>
-                    <View style={styles.radarFooter}>
-                      <View style={styles.radarAction}>
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.radarActionText,
-                            { color: themeColors.aubergineDeep },
-                          ]}
-                        >
-                          {savingsRadar.actionLabel}
-                        </Text>
-                        <Ionicons
-                          name="arrow-forward"
-                          size={15}
-                          color={themeColors.aubergineDeep}
-                        />
-                      </View>
-                      {savingsRadar.meta ? (
-                        <Text style={styles.radarMeta}>
-                          {savingsRadar.meta}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </TouchableOpacity>
+                  )}
                 </Animated.View>
               </>
             ) : (
@@ -787,7 +779,7 @@ const HomeScreen = ({ navigation }) => {
                           ]}
                         >
                           <Ionicons
-                            name="beans-ai"
+                            name="sparkles"
                             size={18}
                             color={themeColors.primary}
                           />
@@ -799,7 +791,7 @@ const HomeScreen = ({ navigation }) => {
                               { color: themeColors.ink },
                             ]}
                           >
-                            Beans brief
+                            CompareZ analysis
                           </Text>
                           <Text
                             style={[
@@ -807,7 +799,7 @@ const HomeScreen = ({ navigation }) => {
                               { color: themeColors.inkSoft },
                             ]}
                           >
-                            Shopping analysis
+                            Purchase decision
                           </Text>
                         </View>
                       </View>
@@ -900,7 +892,7 @@ const HomeScreen = ({ navigation }) => {
                           { color: themeColors.inkSoft },
                         ]}
                       >
-                        Beans is reviewing your shopping context
+                        Reviewing your purchase criteria
                       </Text>
                     </View>
                   </View>

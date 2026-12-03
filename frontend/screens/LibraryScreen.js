@@ -43,13 +43,12 @@ const LibraryScreen = ({ navigation }) => {
   const { themeColors, isDark } = useTheme();
   const { wishlist, toggleWishlist } = useContext(WishlistContext);
 
-  const [activeTab, setActiveTab] = useState("answers"); // "answers" | "products" | "articles" | "collections"
+  const [activeTab, setActiveTab] = useState("answers"); // "answers" | "products" | "collections"
   const [searchQuery, setSearchQuery] = useState("");
   const [conversations, setConversations] = useState([]);
   const [savedAnswers, setSavedAnswers] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
   const [savedProducts, setSavedProducts] = useState([]);
-  const [savedArticles, setSavedArticles] = useState([]);
   const [collections, setCollections] = useState([]);
 
   // Rename Conversation Modal state
@@ -99,9 +98,6 @@ const LibraryScreen = ({ navigation }) => {
       const prods = await ProductIntelligenceService.getSavedProducts();
       setSavedProducts(prods || []);
 
-      // Discover news feed & bookmarks retired in V10.7.1 — never call retired /ai/discover/bookmarks endpoints
-      setSavedArticles([]);
-
       // Load purchase plans / collections isolated by account (no forced demo data)
       const colKey = await getAccountCollectionsKey();
       const collectionsRaw = await AsyncStorage.getItem(colKey);
@@ -111,11 +107,6 @@ const LibraryScreen = ({ navigation }) => {
         setCollections([]);
       }
     } catch {}
-  };
-
-  const deleteSavedArticle = async (id) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    setSavedArticles((prev) => prev.filter((item) => item.id !== id));
   };
 
   const deleteConversation = async (id) => {
@@ -767,12 +758,6 @@ const LibraryScreen = ({ navigation }) => {
       )
     : allProducts;
 
-  const filteredArticles = normalizedQuery
-    ? savedArticles.filter((a) =>
-        [a.title, a.subtitle, a.tag].some((v) => String(v || "").toLowerCase().includes(normalizedQuery))
-      )
-    : savedArticles;
-
   const filteredCollections = normalizedQuery
     ? collections.filter(
         (c) =>
@@ -982,90 +967,10 @@ const LibraryScreen = ({ navigation }) => {
               </Text>
               <TouchableOpacity
                 style={[styles.primaryActionBtn, { backgroundColor: themeColors.primary }]}
-                onPress={() => (normalizedQuery ? setSearchQuery("") : navigation.navigate("Shopping"))}
-              >
-                <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
-                  {normalizedQuery ? "Clear Search" : "Browse Products"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          }
-        />
-      )}
-
-      {activeTab === "articles" && (
-        <FlatList
-          data={filteredArticles}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <View style={[styles.card, { backgroundColor: themeColors.card, borderColor: themeColors.line }]}>
-              <View style={styles.cardHeader}>
-                <View style={[styles.cardTag, { backgroundColor: "rgba(139, 92, 246, 0.15)" }]}>
-                  <Ionicons name="sparkles" size={11} color="#8B5CF6" />
-                  <Text style={[FONTS.monoBold, { fontSize: 10, color: "#8B5CF6", marginLeft: 4 }]}>
-                    {item.tag || "DISCOVER ARTICLE"}
-                  </Text>
-                </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <TouchableOpacity
-                    style={styles.iconBtn}
-                    onPress={() =>
-                      promptAddToPlan({
-                        id: item.id,
-                        type: "article",
-                        title: item.title,
-                        subtitle: item.tag || "Discover Guide",
-                      })
-                    }
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Ionicons name="folder-outline" size={16} color={themeColors.primary} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.iconBtn}
-                    onPress={() => deleteSavedArticle(item.id)}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Ionicons name="trash-outline" size={16} color={themeColors.inkFaint} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                onPress={() => navigation.navigate("AIResearch", { initialQuery: item.title || "Product research" })}
-              >
-                <Text style={[FONTS.uiBodyBold, { fontSize: 16, color: themeColors.ink, marginTop: 8 }]}>
-                  {item.title}
-                </Text>
-                {item.subtitle ? (
-                  <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, marginTop: 4, lineHeight: 18 }]} numberOfLines={2}>
-                    {item.subtitle}
-                  </Text>
-                ) : null}
-              </TouchableOpacity>
-            </View>
-          )}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            <View style={styles.emptyWrap}>
-              <View style={[styles.emptyIconCircle, { backgroundColor: "rgba(139, 92, 246, 0.15)" }]}>
-                <Ionicons name="newspaper-outline" size={30} color="#8B5CF6" />
-              </View>
-              <Text style={[FONTS.editorialBold, { fontSize: 18, color: themeColors.ink, marginTop: 12 }]}>
-                {normalizedQuery ? "No matching articles" : "No saved articles"}
-              </Text>
-              <Text style={[FONTS.uiBody, { fontSize: 13, color: themeColors.inkSoft, textAlign: "center", marginTop: 4, paddingHorizontal: 32 }]}>
-                {normalizedQuery
-                  ? `No saved articles matched "${searchQuery}".`
-                  : "Save product research and comparisons to review them anytime."}
-              </Text>
-              <TouchableOpacity
-                style={[styles.primaryActionBtn, { backgroundColor: themeColors.primary }]}
                 onPress={() => (normalizedQuery ? setSearchQuery("") : navigation.navigate("Compare"))}
               >
                 <Text style={[FONTS.uiBodyBold, { fontSize: 13, color: "#FFFFFF" }]}>
-                  {normalizedQuery ? "Clear Search" : "Compare Products"}
+                  {normalizedQuery ? "Clear Search" : "Browse Products"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1380,45 +1285,6 @@ const LibraryScreen = ({ navigation }) => {
                 </View>
               )}
 
-              {/* Saved Articles */}
-              {savedArticles.length > 0 && (
-                <View style={{ marginBottom: 14 }}>
-                  <Text style={[FONTS.monoBold, { fontSize: 10, color: themeColors.inkFaint, letterSpacing: 0.5, marginBottom: 6 }]}>
-                    SAVED ARTICLES ({savedArticles.length})
-                  </Text>
-                  {savedArticles.map((a) => (
-                    <View
-                      key={a.id}
-                      style={[styles.pickerAssetRow, { backgroundColor: themeColors.paper, borderColor: themeColors.line }]}
-                    >
-                      <Ionicons name="newspaper-outline" size={15} color="#8B5CF6" />
-                      <View style={{ flex: 1, marginLeft: 8 }}>
-                        <Text style={[FONTS.uiBodyBold, { fontSize: 12, color: themeColors.ink }]} numberOfLines={1}>
-                          {a.title}
-                        </Text>
-                        <Text style={[FONTS.uiBody, { fontSize: 11, color: themeColors.inkSoft }]}>
-                          {a.tag || "Discover Guide"}
-                        </Text>
-                      </View>
-                      <TouchableOpacity
-                        style={[styles.pickerAddBtn, { backgroundColor: "rgba(139, 92, 246, 0.15)" }]}
-                        onPress={() =>
-                          addItemToCollection(targetCollectionId, {
-                            id: a.id,
-                            type: "article",
-                            title: a.title,
-                            subtitle: a.tag || "Discover Guide",
-                          })
-                        }
-                      >
-                        <Text style={[FONTS.uiBodyBold, { fontSize: 11, color: "#8B5CF6" }]}>
-                          + Add
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  ))}
-                </View>
-              )}
             </ScrollView>
 
             <View style={[styles.modalActions, { marginTop: 10 }]}>
